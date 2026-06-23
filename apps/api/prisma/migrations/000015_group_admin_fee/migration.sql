@@ -1,0 +1,10 @@
+CREATE TYPE "AdminFeeMode" AS ENUM ('TOP_UP', 'DEDUCT_FROM_PAYOUT');
+
+ALTER TABLE "Group"
+  ADD COLUMN "adminFeeAmount" DECIMAL(14, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN "adminFeeMode" "AdminFeeMode" NOT NULL DEFAULT 'TOP_UP';
+
+ALTER TABLE "ContributionCycle"
+  ADD COLUMN "adminFeeAmount" DECIMAL(14, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN "adminFeeTotalAmount" DECIMAL(14, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN "adminFeeMode" "AdminFeeMode" NOT NULL DEFAULT 'TOP_UP';

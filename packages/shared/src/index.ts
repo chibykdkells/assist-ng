@@ -1,0 +1,1143 @@
+export type UserRole =
+  | "INDIVIDUAL_USER"
+  | "GROUP_ADMIN"
+  | "COOPERATIVE_ADMIN"
+  | "PLATFORM_ADMIN";
+
+export type VerificationLevel = "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
+
+export type GroupTrustTier = "STANDARD" | "ENHANCED" | "PREMIUM_TRUST";
+
+export type EnforcementMode = "LENIENT" | "STANDARD" | "STRICT";
+
+export type ContributionFrequency = "DAILY" | "WEEKLY" | "MONTHLY";
+
+export type GroupVisibility = "PUBLIC" | "PRIVATE";
+
+export type CollectionMethod = "WALLET" | "BANK_TRANSFER";
+
+export type PayoutMethod = "ROTATIONAL" | "SAVINGS" | "CONTRIBUTION_ONLY";
+
+export type PayoutOrderMethod = "FIXED_ORDER" | "RANDOM_DRAW" | "ADMIN_ASSIGNED" | "VOTING_BASED";
+
+export type AdminFeeMode = "TOP_UP" | "DEDUCT_FROM_PAYOUT";
+
+export type GroupStatus = "DRAFT" | "OPEN" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+
+export type GroupMemberRole = "ADMIN" | "MEMBER";
+
+export type GroupMemberStatus = "ACTIVE" | "REMOVED" | "EXITED";
+
+export type GroupInvitationStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+
+export type GroupJoinRequestStatus = "PENDING" | "APPROVED" | "DECLINED" | "CANCELLED";
+
+export type CycleState =
+  | "COLLECTING"
+  | "GRACE"
+  | "READY_TO_PAY"
+  | "PAYOUT_PENDING"
+  | "PAID"
+  | "NEEDS_ATTENTION"
+  | "MEMBER_EXIT_REVIEW";
+
+export type ContributionPaymentStatus = "PENDING" | "PAID" | "FAILED";
+
+export type PayoutStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+
+export type AtsConfidence = "LOW" | "MEDIUM" | "HIGH";
+
+export type AtsEventType =
+  | "ON_TIME_PAYMENT"
+  | "PAID_DURING_GRACE"
+  | "DEFAULT"
+  | "RECOVERY"
+  | "COMMUNITY_ENDORSEMENT"
+  | "COMMUNITY_CONCERN";
+
+export type CommunitySignalType = "ENDORSEMENT" | "CONCERN";
+
+export type NotificationType = "SYSTEM" | "GROUP" | "CONTRIBUTION" | "PAYOUT" | "ATS" | "GOVERNANCE";
+
+export const notificationTypes = ["SYSTEM", "GROUP", "CONTRIBUTION", "PAYOUT", "ATS", "GOVERNANCE"] as const;
+
+export type NotificationChannel = "IN_APP" | "EMAIL" | "SMS" | "PUSH";
+
+export const notificationChannels = ["IN_APP", "EMAIL", "SMS", "PUSH"] as const;
+
+export type NotificationDeliveryStatus = "QUEUED" | "SKIPPED" | "SENT" | "FAILED";
+
+export const notificationDeliveryStatuses = ["QUEUED", "SKIPPED", "SENT", "FAILED"] as const;
+
+export type NotificationTemplateVersionStatus = "DRAFT" | "APPROVED";
+
+export const notificationTemplateVersionStatuses = ["DRAFT", "APPROVED"] as const;
+
+export type NotificationTemplateKey =
+  | "COMMUNITY_CONCERN_RECORDED"
+  | "COMMUNITY_ENDORSEMENT_RECEIVED"
+  | "CONTRIBUTION_DEFAULT_RECORDED"
+  | "CONTRIBUTION_GRACE_STARTED"
+  | "CONTRIBUTION_PAID"
+  | "GROUP_STARTED"
+  | "PAYOUT_COMPLETED"
+  | "RECOVERY_PAYMENT_RECORDED";
+
+export const notificationTemplateKeys = [
+  "COMMUNITY_CONCERN_RECORDED",
+  "COMMUNITY_ENDORSEMENT_RECEIVED",
+  "CONTRIBUTION_DEFAULT_RECORDED",
+  "CONTRIBUTION_GRACE_STARTED",
+  "CONTRIBUTION_PAID",
+  "GROUP_STARTED",
+  "PAYOUT_COMPLETED",
+  "RECOVERY_PAYMENT_RECORDED"
+] as const;
+
+export type AuditAction =
+  | "USER_REGISTERED"
+  | "USER_LOGIN"
+  | "TOKEN_REFRESHED"
+  | "EMAIL_VERIFIED"
+  | "PHONE_VERIFIED"
+  | "WALLET_CREATED"
+  | "IDENTITY_VERIFIED"
+  | "GROUP_CREATED"
+  | "GROUP_STARTED"
+  | "CONTRIBUTION_PAID"
+  | "CYCLE_EVALUATED"
+  | "CYCLE_ROLLED_OVER"
+  | "DEFAULT_RECORDED"
+  | "RECOVERY_RECORDED"
+  | "PAYOUT_PROCESSED"
+  | "COMMUNITY_SIGNAL_RECORDED"
+  | "NOTIFICATION_TEMPLATE_PREVIEWED"
+  | "NOTIFICATION_TEMPLATE_TEST_SENT"
+  | "NOTIFICATION_TEMPLATE_DRAFT_CREATED"
+  | "NOTIFICATION_TEMPLATE_APPROVED"
+  | "NOTIFICATION_TEMPLATE_ROLLBACK_DRAFT_CREATED";
+
+export const auditActions = [
+  "USER_REGISTERED",
+  "USER_LOGIN",
+  "TOKEN_REFRESHED",
+  "EMAIL_VERIFIED",
+  "PHONE_VERIFIED",
+  "WALLET_CREATED",
+  "IDENTITY_VERIFIED",
+  "GROUP_CREATED",
+  "GROUP_STARTED",
+  "CONTRIBUTION_PAID",
+  "CYCLE_EVALUATED",
+  "CYCLE_ROLLED_OVER",
+  "DEFAULT_RECORDED",
+  "RECOVERY_RECORDED",
+  "PAYOUT_PROCESSED",
+  "COMMUNITY_SIGNAL_RECORDED",
+  "NOTIFICATION_TEMPLATE_PREVIEWED",
+  "NOTIFICATION_TEMPLATE_TEST_SENT",
+  "NOTIFICATION_TEMPLATE_DRAFT_CREATED",
+  "NOTIFICATION_TEMPLATE_APPROVED",
+  "NOTIFICATION_TEMPLATE_ROLLBACK_DRAFT_CREATED"
+] as const;
+
+export type ApiEnvelope<T> = {
+  data: T | null;
+  meta: Record<string, unknown>;
+  error: null | {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+};
+
+export type PublicUser = {
+  id: string;
+  email: string;
+  phone: string;
+  firstName: string;
+  lastName: string;
+  role: UserRole;
+  verificationLevel: VerificationLevel;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+};
+
+export type AuthTokens = {
+  accessToken: string;
+  refreshToken: string;
+};
+
+export type LoginResponse = {
+  user: PublicUser;
+  tokens: AuthTokens;
+};
+
+export type RegisterResponse = {
+  user: PublicUser;
+  nextStep: "VERIFY_EMAIL_AND_PHONE";
+};
+
+export type AuthVerificationResponse = {
+  user: PublicUser;
+  nextStep: "VERIFY_EMAIL" | "VERIFY_PHONE" | "CREATE_WALLET";
+};
+
+export type SessionUserResponse = {
+  user: PublicUser;
+};
+
+export type PublicWallet = {
+  id: string;
+  provider: "MOCK" | "FINTAVA" | "LOMA";
+  providerWalletReference: string;
+  status: "PENDING" | "ACTIVE" | "SUSPENDED";
+  balance: number;
+  currency: string;
+};
+
+export type WalletResponse = {
+  wallet: PublicWallet | null;
+  nextStep: "CREATE_WALLET" | "IDENTITY_VERIFICATION";
+};
+
+export type WalletTransactionType = "DEBIT" | "CREDIT";
+
+export type WalletTransactionStatus = "PENDING" | "COMPLETED" | "FAILED";
+
+export type PublicWalletTransaction = {
+  id: string;
+  type: WalletTransactionType;
+  amount: number;
+  currency: string;
+  status: WalletTransactionStatus;
+  providerReference: string | null;
+  createdAt: string;
+};
+
+export type WalletTransactionsListResponse = {
+  transactions: PublicWalletTransaction[];
+};
+
+export type WalletDepositResponse = {
+  wallet: PublicWallet;
+  transaction: PublicWalletTransaction | null;
+  nextStep: "WALLET_FUNDED";
+};
+
+export type WalletWithdrawResponse = {
+  wallet: PublicWallet;
+  transaction: PublicWalletTransaction | null;
+  nextStep: "WALLET_WITHDRAWN";
+};
+
+export type IdentityVerificationResponse = {
+  verification: {
+    identityVerified: boolean;
+    selfieReference: string | null;
+  };
+  storedSensitiveData: {
+    nin: false;
+    bvn: false;
+  };
+  nextStep: "JOIN_GROUPS";
+};
+
+export type PublicGroupMember = {
+  id: string;
+  userId: string;
+  role: GroupMemberRole;
+  status: GroupMemberStatus;
+  adminFeeMode: AdminFeeMode;
+  joinedAt: string;
+  name: string;
+};
+
+export type PublicGroupInvitation = {
+  id: string;
+  groupId: string;
+  invitedUserId: string;
+  invitedById: string;
+  status: GroupInvitationStatus;
+  message: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  invitedUserName: string;
+  invitedByName: string;
+};
+
+export type PublicGroupJoinRequest = {
+  id: string;
+  groupId: string;
+  userId: string;
+  status: GroupJoinRequestStatus;
+  message: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  userName: string;
+};
+
+export type PublicCommunityTrustSignal = {
+  id: string;
+  groupId: string;
+  fromUserId: string;
+  toUserId: string;
+  signalType: CommunitySignalType;
+  message: string | null;
+  createdAt: string;
+  updatedAt: string;
+  fromUserName: string;
+  toUserName: string;
+};
+
+export type PublicGroup = {
+  id: string;
+  name: string;
+  description: string | null;
+  contributionAmount: number;
+  contributionFrequency: ContributionFrequency;
+  memberCap: number;
+  memberCount: number;
+  visibility: GroupVisibility;
+  collectionMethod: CollectionMethod;
+  adminFeeEnabled: boolean;
+  adminFeeAmount: number;
+  adminFeeMode: AdminFeeMode;
+  trustTier: GroupTrustTier;
+  enforcementMode: EnforcementMode;
+  payoutMethod: PayoutMethod;
+  payoutOrderMethod: PayoutOrderMethod;
+  cooperativeId: string | null;
+  status: GroupStatus;
+  startedAt: string | null;
+  createdAt: string;
+};
+
+export type CooperativeMemberRole = "ADMIN" | "MEMBER";
+
+export type CooperativeStatus = "ACTIVE" | "ARCHIVED";
+
+export type CooperativeVerificationStatus = "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED";
+
+export type CooperativeInvitationStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+
+export type PublicCooperativeMember = {
+  id: string;
+  userId: string;
+  role: CooperativeMemberRole;
+  status: "ACTIVE" | "REMOVED";
+  joinedAt: string;
+  name: string;
+};
+
+export type PublicCooperative = {
+  id: string;
+  name: string;
+  description: string | null;
+  status: CooperativeStatus;
+  legalName: string;
+  registrationNumber: string;
+  tin: string;
+  registrationCertificateReference: string;
+  verificationStatus: CooperativeVerificationStatus;
+  verifiedAt: string | null;
+  rejectionReason: string | null;
+  createdById: string;
+  createdAt: string;
+  memberCount: number;
+  members: PublicCooperativeMember[];
+};
+
+export type CooperativeResponse = {
+  cooperative: PublicCooperative;
+  nextStep?: "PENDING_VERIFICATION";
+};
+
+export type CooperativesListResponse = {
+  cooperatives: PublicCooperative[];
+};
+
+export type CooperativeGroupSummary = {
+  id: string;
+  name: string;
+  status: GroupStatus;
+  memberCount: number;
+  memberCap: number;
+  contributionAmount: number;
+  contributionFrequency: ContributionFrequency;
+};
+
+export type CooperativePendingInvitationSummary = {
+  id: string;
+  invitedUserId: string;
+  invitedUserName: string;
+  invitedUserEmail: string;
+  createdAt: string;
+};
+
+export type CooperativeFinancialSummary = {
+  totalGroups: number;
+  activeGroups: number;
+  completedGroups: number;
+  activeCycles: number;
+  totalCollected: number;
+  totalPaidOut: number;
+};
+
+export type CooperativeDetailResponse = {
+  cooperative: PublicCooperative;
+  currentUser: {
+    isAdmin: boolean;
+  };
+  groups: CooperativeGroupSummary[];
+  pendingInvitations: CooperativePendingInvitationSummary[];
+  summary: CooperativeFinancialSummary;
+};
+
+export type CooperativeOversightEntry = {
+  cooperative: PublicCooperative;
+  summary: CooperativeFinancialSummary;
+};
+
+export type CooperativesOversightListResponse = {
+  cooperatives: CooperativeOversightEntry[];
+};
+
+export type CooperativeMemberAddResponse = {
+  member: PublicCooperativeMember;
+  nextStep: "MEMBER_ADDED";
+};
+
+export type CooperativeMemberPromoteResponse = {
+  member: PublicCooperativeMember;
+  nextStep: "MEMBER_PROMOTED";
+};
+
+export type CooperativeProposalType = "ADMIN_DEMOTION" | "MEMBER_REMOVAL";
+
+export type CooperativeProposalState = "OPEN" | "APPROVED" | "REJECTED" | "EXPIRED";
+
+export type PublicCooperativeProposal = {
+  id: string;
+  cooperativeId: string;
+  proposedById: string;
+  targetMemberId: string;
+  type: CooperativeProposalType;
+  state: CooperativeProposalState;
+  reason: string;
+  quorumRequired: number;
+  votingEndsAt: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  approveCount: number;
+  rejectCount: number;
+  votes: Array<{ userId: string; vote: "APPROVE" | "REJECT" }>;
+};
+
+export type CooperativeProposalCreateResponse = {
+  proposal: PublicCooperativeProposal;
+  nextStep: "VOTE_OPEN";
+};
+
+export type CooperativeProposalVoteResponse = {
+  proposal: PublicCooperativeProposal;
+  nextStep: "AWAIT_RESOLUTION" | "PROPOSAL_RESOLVED";
+};
+
+export type CooperativeProposalsListResponse = {
+  proposals: PublicCooperativeProposal[];
+};
+
+export type PublicCooperativeInvitation = {
+  id: string;
+  cooperativeId: string;
+  invitedUserId: string;
+  invitedById: string;
+  status: CooperativeInvitationStatus;
+  message: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+};
+
+export type CooperativeInvitationCreateResponse = {
+  invitation: PublicCooperativeInvitation;
+  nextStep: "INVITATION_SENT";
+};
+
+export type CooperativeMyInvitation = PublicCooperativeInvitation & {
+  cooperativeName: string;
+};
+
+export type CooperativeMyInvitationsListResponse = {
+  invitations: CooperativeMyInvitation[];
+};
+
+export type CooperativeInvitationRespondResponse = {
+  invitation: PublicCooperativeInvitation;
+  nextStep: "JOINED_COOPERATIVE" | "INVITATION_DECLINED";
+};
+
+export type CooperativeBulkMemberResult = {
+  email: string;
+  status: "added" | "already_member" | "account_created_and_added" | "failed";
+  temporaryPassword?: string;
+  reason?: string;
+};
+
+export type CooperativeBulkAddMembersResponse = {
+  results: CooperativeBulkMemberResult[];
+};
+
+export type CooperativeAuditLogEntry = {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  metadata: unknown;
+  createdAt: string;
+};
+
+export type CooperativeAuditLogsResponse = {
+  auditLogs: CooperativeAuditLogEntry[];
+};
+
+export type CooperativeVerificationResponse = {
+  cooperative: PublicCooperative;
+};
+
+export type CooperativesPendingVerificationListResponse = {
+  cooperatives: PublicCooperative[];
+};
+
+export type GroupDetailResponse = {
+  group: PublicGroup;
+  cycleSummary: {
+    totalCycles: number;
+    paidCycles: number;
+    activeCycleNumber: number | null;
+    activeCycleState: CycleState | null;
+    totalCollected: number;
+    totalPaidOut: number;
+    lastPayoutCompletedAt: string | null;
+    nextAction: "START_GROUP" | "COLLECT_CONTRIBUTIONS" | "PROCESS_PAYOUT" | "GROUP_COMPLETED";
+  };
+  requirements: {
+    identityVerificationRequired: true;
+    walletRequired: true;
+    joinConsentRequired: true;
+    debitMandateRequired: boolean;
+  };
+  currentUser: {
+    isMember: boolean;
+    hasConsented: boolean;
+    canJoin: boolean;
+  };
+  members: PublicGroupMember[];
+  invitations: PublicGroupInvitation[];
+  joinRequests: PublicGroupJoinRequest[];
+  communityTrustSignals: PublicCommunityTrustSignal[];
+};
+
+export type GroupsListResponse = {
+  groups: PublicGroup[];
+};
+
+export type GroupJoinConsentResponse = {
+  consent: {
+    groupId: string;
+    userId: string;
+    adminFeeMode: AdminFeeMode;
+    termsVersion: string;
+    consentedAt: string;
+  };
+  nextStep: "JOIN_GROUP";
+};
+
+export type GroupJoinResponse = {
+  membership: PublicGroupMember;
+  nextStep: "VIEW_GROUP";
+};
+
+export type GroupStartResponse = {
+  group: PublicGroup;
+  nextStep: "CREATE_CONTRIBUTION_CYCLES";
+};
+
+export type GroupInvitationResponse = {
+  invitation: PublicGroupInvitation;
+  nextStep: "WAIT_FOR_MEMBER_RESPONSE";
+};
+
+export type GroupJoinRequestResponse = {
+  joinRequest: PublicGroupJoinRequest;
+  nextStep: "WAIT_FOR_ADMIN_REVIEW";
+};
+
+export type GroupJoinRequestReviewResponse = {
+  joinRequest: PublicGroupJoinRequest;
+  nextStep: "MEMBER_CAN_JOIN";
+};
+
+export type CommunityTrustSignalResponse = {
+  signal: PublicCommunityTrustSignal;
+  nextStep: "COMMUNITY_SIGNAL_RECORDED";
+};
+
+export type PublicNotification = {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  deliveries: PublicNotificationDelivery[];
+  readAt: string | null;
+  createdAt: string;
+};
+
+export type PublicNotificationDelivery = {
+  id: string;
+  channel: NotificationChannel;
+  status: NotificationDeliveryStatus;
+  provider: string | null;
+  providerRef: string | null;
+  errorMessage: string | null;
+  attemptedAt: string | null;
+  createdAt: string;
+};
+
+export type NotificationsListResponse = {
+  notifications: PublicNotification[];
+  unreadCount: number;
+};
+
+export type NotificationReadResponse = {
+  notification: PublicNotification;
+};
+
+export type PublicNotificationPreference = {
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  pushEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NotificationPreferenceResponse = {
+  preference: PublicNotificationPreference;
+};
+
+export type NotificationDeliveryProcessResponse = {
+  processed: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  reason?: "PROCESSOR_BUSY";
+};
+
+export type PublicNotificationDeliveryAttempt = PublicNotificationDelivery & {
+  notification: {
+    id: string;
+    type: NotificationType;
+    title: string;
+    createdAt: string;
+  };
+  user: {
+    id: string;
+    email: string;
+    name: string;
+  };
+};
+
+export type NotificationDeliveryMetrics = {
+  queued: number;
+  skipped: number;
+  sent: number;
+  failed: number;
+  total: number;
+};
+
+export type NotificationDeliveriesListResponse = {
+  deliveries: PublicNotificationDeliveryAttempt[];
+  metrics: NotificationDeliveryMetrics;
+};
+
+export type NotificationDeliveryRetryResponse = {
+  delivery: PublicNotificationDeliveryAttempt;
+};
+
+export type NotificationTemplatePreviewResponse = {
+  template: {
+    key: NotificationTemplateKey;
+    locale: string;
+    channel: NotificationChannel;
+    title: string;
+    body: string;
+  };
+};
+
+export type NotificationTemplateCatalogEntry = {
+  key: NotificationTemplateKey;
+  description: string;
+  supportedChannels: NotificationChannel[];
+  variables: Array<{
+    key: string;
+    example: string | number | boolean | null;
+    required: boolean;
+  }>;
+  sampleVariables: Record<string, string | number | boolean | null>;
+};
+
+export type NotificationTemplateCatalogResponse = {
+  defaultLocale: string;
+  supportedLocales: string[];
+  templates: NotificationTemplateCatalogEntry[];
+};
+
+export type PublicNotificationTemplateVersion = {
+  id: string;
+  templateKey: NotificationTemplateKey;
+  locale: string;
+  channel: NotificationChannel;
+  title: string;
+  body: string;
+  status: NotificationTemplateVersionStatus;
+  version: number;
+  createdById: string;
+  approvedById: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NotificationTemplateVersionsResponse = {
+  versions: PublicNotificationTemplateVersion[];
+};
+
+export type NotificationTemplateVersionResponse = {
+  version: PublicNotificationTemplateVersion;
+};
+
+export type NotificationTemplateVersionDiffResponse = {
+  source: PublicNotificationTemplateVersion;
+  target: PublicNotificationTemplateVersion | null;
+  changes: {
+    titleChanged: boolean;
+    bodyChanged: boolean;
+    sourceTitle: string;
+    targetTitle: string | null;
+    sourceBody: string;
+    targetBody: string | null;
+  };
+};
+
+export type NotificationTemplateTestSendResponse = {
+  notification: PublicNotification;
+  preview: NotificationTemplatePreviewResponse["template"];
+};
+
+export type NotificationTemplateTestSendHistoryItem = {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  templateKey: NotificationTemplateKey | null;
+  templateLocale: string | null;
+  deliveries: PublicNotificationDelivery[];
+};
+
+export type NotificationTemplateTestSendHistoryResponse = {
+  notifications: PublicNotification[];
+  history: NotificationTemplateTestSendHistoryItem[];
+  exportColumns: string[];
+};
+
+export type PublicAuditLog = {
+  id: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  action: AuditAction;
+  targetType: string;
+  targetId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+};
+
+export type AuditLogsListResponse = {
+  auditLogs: PublicAuditLog[];
+  exportColumns: string[];
+};
+
+export type PublicContributionPayment = {
+  id: string;
+  cycleId: string;
+  groupId: string;
+  userId: string;
+  amount: number;
+  lateFeeAmount: number;
+  dueAt: string;
+  paidAt: string | null;
+  status: ContributionPaymentStatus;
+  failureReason: string | null;
+  memberName: string;
+};
+
+export type PublicPayout = {
+  id: string;
+  cycleId: string;
+  groupId: string;
+  recipientUserId: string;
+  amount: number;
+  platformFeeAmount: number;
+  status: PayoutStatus;
+  providerReference: string | null;
+  initiatedAt: string;
+  completedAt: string | null;
+};
+
+export type PublicContributionCycle = {
+  id: string;
+  groupId: string;
+  cycleNumber: number;
+  dueAt: string;
+  graceEndsAt: string | null;
+  recipientUserId: string;
+  recipientName: string;
+  state: CycleState;
+  expectedTotal: number;
+  collectedTotal: number;
+  platformFeeAmount: number;
+  adminFeeEnabled: boolean;
+  adminFeeAmount: number;
+  adminFeeTotalAmount: number;
+  adminFeeMode: AdminFeeMode;
+  payoutAmount: number;
+  lateFeeTotalAmount: number;
+  payments: PublicContributionPayment[];
+  payout: PublicPayout | null;
+};
+
+export type CyclesListResponse = {
+  cycles: PublicContributionCycle[];
+};
+
+export type CycleDetailResponse = {
+  cycle: PublicContributionCycle;
+};
+
+export type ContributionPaymentResponse = {
+  payment: PublicContributionPayment;
+  cycle: PublicContributionCycle;
+  nextStep: "WAIT_FOR_COLLECTION" | "PROCESS_PAYOUT";
+};
+
+export type PayoutProcessResponse = {
+  payout: PublicPayout;
+  cycle: PublicContributionCycle;
+  nextCycle: PublicContributionCycle | null;
+  nextStep: "NEXT_CYCLE_CREATED" | "GROUP_COMPLETED";
+};
+
+export type CycleEvaluationResponse = {
+  cycle: PublicContributionCycle;
+  recordedEvents: Array<{
+    userId: string;
+    eventType: AtsEventType;
+    points: number;
+  }>;
+  nextStep: "WAIT_FOR_COLLECTION" | "WAIT_FOR_GRACE" | "REVIEW_DEFAULTS" | "PROCESS_PAYOUT";
+};
+
+export type PublicAssistScoreEvent = {
+  id: string;
+  eventType: AtsEventType;
+  points: number;
+  groupId: string | null;
+  cycleId: string | null;
+  createdAt: string;
+};
+
+export type AssistScoreResponse = {
+  score: {
+    userId: string;
+    score: number;
+    confidence: AtsConfidence;
+    verificationLevel: VerificationLevel;
+    calculatedAt: string;
+    components: {
+      identityTrust: number;
+      financialStability: number;
+      contributionReliability: number;
+      communityTrust: number;
+      walletDiscipline: number;
+    };
+  };
+  events: PublicAssistScoreEvent[];
+};
+
+export type GovernanceProposalType = "PAYOUT_ORDER_CHANGE" | "MEMBER_EXIT";
+
+export type GovernanceProposalState = "OPEN" | "APPROVED" | "REJECTED" | "EXPIRED";
+
+export type GovernanceVoteChoice = "APPROVE" | "REJECT";
+
+export type PublicGovernanceVote = {
+  userId: string;
+  vote: GovernanceVoteChoice;
+  createdAt: string;
+};
+
+export type PublicGovernanceProposal = {
+  id: string;
+  groupId: string;
+  proposedById: string;
+  type: GovernanceProposalType;
+  state: GovernanceProposalState;
+  proposedOrder: string[];
+  targetUserId: string | null;
+  targetUserName: string | null;
+  reason: string | null;
+  quorumRequired: number;
+  votingStartsAt: string;
+  votingEndsAt: string;
+  extensionCount: number;
+  createdAt: string;
+  resolvedAt: string | null;
+  tally: {
+    approve: number;
+    reject: number;
+    totalVotes: number;
+  };
+  votes: PublicGovernanceVote[];
+};
+
+export type GovernanceProposalResponse = {
+  proposal: PublicGovernanceProposal;
+  nextStep?: "VOTE_OPEN" | "AWAIT_RESOLUTION" | "PROPOSAL_RESOLVED";
+};
+
+export type GovernanceProposalsListResponse = {
+  proposals: PublicGovernanceProposal[];
+};
+
+export const verificationLevels: VerificationLevel[] = [
+  "LEVEL_0",
+  "LEVEL_1",
+  "LEVEL_2",
+  "LEVEL_3"
+];
+
+export const cycleStates: CycleState[] = [
+  "COLLECTING",
+  "GRACE",
+  "READY_TO_PAY",
+  "PAYOUT_PENDING",
+  "PAID",
+  "NEEDS_ATTENTION",
+  "MEMBER_EXIT_REVIEW"
+];
+
+export type ReportCategory = "FRAUD" | "PAYMENT_DISPUTE" | "HARASSMENT" | "MISCONDUCT" | "OTHER";
+
+export type ReportStatus = "OPEN" | "UNDER_REVIEW" | "RESOLVED" | "DISMISSED";
+
+export const reportCategories: ReportCategory[] = ["FRAUD", "PAYMENT_DISPUTE", "HARASSMENT", "MISCONDUCT", "OTHER"];
+
+export type PublicReport = {
+  id: string;
+  reporterId: string;
+  category: ReportCategory;
+  targetType: string;
+  targetId: string | null;
+  description: string;
+  status: ReportStatus;
+  assignedToId: string | null;
+  resolutionNotes: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export type AdminPublicReport = PublicReport & {
+  reporterName: string;
+  reporterEmail: string;
+  assignedToName: string | null;
+};
+
+export type ReportCreateResponse = {
+  report: PublicReport;
+  nextStep: "REPORT_SUBMITTED";
+};
+
+export type ReportsMineListResponse = {
+  reports: PublicReport[];
+};
+
+export type AdminReportsListResponse = {
+  reports: AdminPublicReport[];
+};
+
+export type ReportActionResponse = {
+  report: PublicReport;
+};
+
+export type P2PAgreementStatus = "PROPOSED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "COMPLETED" | "DEFAULTED";
+
+export type PublicP2PAgreement = {
+  id: string;
+  lenderId: string;
+  borrowerId: string;
+  principalAmount: number;
+  interestAmount: number;
+  totalRepayable: number;
+  repaidTotal: number;
+  outstanding: number;
+  purpose: string | null;
+  dueAt: string;
+  status: P2PAgreementStatus;
+  proposedAt: string;
+  respondedAt: string | null;
+  completedAt: string | null;
+  defaultedAt: string | null;
+  reminderSentAt: string | null;
+  borrowerPhone: string | null;
+  borrowerWhatsappOptIn: boolean;
+  whatsappInviteSentAt: string | null;
+  createdAt: string;
+};
+
+export type P2PSendDueRemindersResponse = {
+  remindersSent: number;
+};
+
+export type P2PAgreementCreateResponse = {
+  agreement: PublicP2PAgreement;
+  nextStep: "AWAIT_BORROWER_RESPONSE";
+};
+
+export type P2PAgreementsMineListResponse = {
+  agreements: PublicP2PAgreement[];
+};
+
+export type P2PRepaymentSummary = {
+  id: string;
+  amount: number;
+  paidAt: string;
+};
+
+export type P2PAgreementDetailResponse = {
+  agreement: PublicP2PAgreement;
+  lenderName: string;
+  lenderEmail: string | null;
+  borrowerName: string;
+  borrowerEmail: string | null;
+  repayments: P2PRepaymentSummary[];
+};
+
+export type P2PAgreementActionResponse = {
+  agreement: PublicP2PAgreement;
+  nextStep?: string;
+};
+
+export type AdminPublicP2PAgreement = PublicP2PAgreement & {
+  lenderName: string;
+  lenderEmail: string;
+  borrowerName: string;
+  borrowerEmail: string;
+};
+
+export type P2POversightSummary = {
+  activeCount: number;
+  activeOutstanding: number;
+  defaultedCount: number;
+  defaultedOutstanding: number;
+};
+
+export type P2PAgreementsOversightListResponse = {
+  agreements: AdminPublicP2PAgreement[];
+  summary: P2POversightSummary;
+};
+
+export type TradeCreditAgreementStatus = "PROPOSED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "COMPLETED" | "DEFAULTED";
+
+export type PublicTradeCreditAgreement = {
+  id: string;
+  supplierId: string;
+  buyerId: string;
+  goodsDescription: string;
+  creditAmount: number;
+  repaidTotal: number;
+  outstanding: number;
+  dueAt: string;
+  status: TradeCreditAgreementStatus;
+  proposedAt: string;
+  respondedAt: string | null;
+  completedAt: string | null;
+  defaultedAt: string | null;
+  reminderSentAt: string | null;
+  buyerPhone: string | null;
+  buyerWhatsappOptIn: boolean;
+  whatsappInviteSentAt: string | null;
+  createdAt: string;
+};
+
+export type TradeCreditBuyerLookupResponse = {
+  buyerName: string;
+  verificationLevel: VerificationLevel;
+  assistScore: number;
+  confidence: AtsConfidence;
+};
+
+export type TradeCreditAgreementCreateResponse = {
+  agreement: PublicTradeCreditAgreement;
+  nextStep: "AWAIT_BUYER_RESPONSE";
+};
+
+export type TradeCreditAgreementsMineListResponse = {
+  agreements: PublicTradeCreditAgreement[];
+};
+
+export type TradeCreditRepaymentSummary = {
+  id: string;
+  amount: number;
+  paidAt: string;
+};
+
+export type TradeCreditAgreementDetailResponse = {
+  agreement: PublicTradeCreditAgreement;
+  supplierName: string;
+  supplierEmail: string | null;
+  buyerName: string;
+  buyerEmail: string | null;
+  repayments: TradeCreditRepaymentSummary[];
+};
+
+export type TradeCreditAgreementActionResponse = {
+  agreement: PublicTradeCreditAgreement;
+  nextStep?: string;
+};
+
+export type AdminPublicTradeCreditAgreement = PublicTradeCreditAgreement & {
+  supplierName: string;
+  supplierEmail: string;
+  buyerName: string;
+  buyerEmail: string;
+};
+
+export type TradeCreditOversightSummary = {
+  activeCount: number;
+  activeOutstanding: number;
+  defaultedCount: number;
+  defaultedOutstanding: number;
+};
+
+export type TradeCreditAgreementsOversightListResponse = {
+  agreements: AdminPublicTradeCreditAgreement[];
+  summary: TradeCreditOversightSummary;
+};
+
+export type TradeCreditSendDueRemindersResponse = {
+  remindersSent: number;
+};

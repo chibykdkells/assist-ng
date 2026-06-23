@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: assist-postgres
+    environment:
+      POSTGRES_DB: assist
+      POSTGRES_USER: assist
+      POSTGRES_PASSWORD: assist
+    ports:
+      - "5432:5432"
+    volumes:
+      - assist_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assist -d assist"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  assist_postgres_data:
+

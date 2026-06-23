@@ -1,0 +1,1135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  INDIVIDUAL_USER
+  GROUP_ADMIN
+  COOPERATIVE_ADMIN
+  PLATFORM_ADMIN
+}
+
+enum VerificationLevel {
+  LEVEL_0
+  LEVEL_1
+  LEVEL_2
+  LEVEL_3
+}
+
+enum WalletProvider {
+  MOCK
+  FINTAVA
+  LOMA
+}
+
+enum WalletStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum WalletTransactionType {
+  DEBIT
+  CREDIT
+}
+
+enum WalletTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum ContributionFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum GroupTrustTier {
+  STANDARD
+  ENHANCED
+  PREMIUM_TRUST
+}
+
+enum EnforcementMode {
+  LENIENT
+  STANDARD
+  STRICT
+}
+
+enum GroupVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum CollectionMethod {
+  WALLET
+  BANK_TRANSFER
+}
+
+enum PayoutMethod {
+  ROTATIONAL
+  SAVINGS
+  CONTRIBUTION_ONLY
+}
+
+// How the initial payout rotation order is established at group start.
+// Distinct from PayoutMethod, which is the group's overall structure
+// (rotational vs savings vs contribution-only).
+enum PayoutOrderMethod {
+  FIXED_ORDER
+  RANDOM_DRAW
+  ADMIN_ASSIGNED
+  VOTING_BASED
+}
+
+enum AdminFeeMode {
+  TOP_UP
+  DEDUCT_FROM_PAYOUT
+}
+
+enum GroupStatus {
+  DRAFT
+  OPEN
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum GroupMemberRole {
+  ADMIN
+  MEMBER
+}
+
+enum GroupMemberStatus {
+  ACTIVE
+  REMOVED
+  EXITED
+}
+
+enum CooperativeMemberRole {
+  ADMIN
+  MEMBER
+}
+
+enum CooperativeMemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum CooperativeStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+// Legal/compliance review status, separate from CooperativeStatus
+// (which is operational: active vs archived). A cooperative starts
+// PENDING_VERIFICATION until a platform admin reviews the submitted
+// legal registration details.
+enum CooperativeVerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+enum CooperativeInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum GroupInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum GroupJoinRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+enum CycleState {
+  COLLECTING
+  GRACE
+  READY_TO_PAY
+  PAYOUT_PENDING
+  PAID
+  NEEDS_ATTENTION
+  MEMBER_EXIT_REVIEW
+}
+
+enum ContributionPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AtsConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum AtsEventType {
+  ON_TIME_PAYMENT
+  PAID_DURING_GRACE
+  DEFAULT
+  RECOVERY
+  COMMUNITY_ENDORSEMENT
+  COMMUNITY_CONCERN
+}
+
+enum CommunitySignalType {
+  ENDORSEMENT
+  CONCERN
+}
+
+enum NotificationType {
+  SYSTEM
+  GROUP
+  CONTRIBUTION
+  PAYOUT
+  ATS
+  GOVERNANCE
+}
+
+enum GovernanceProposalType {
+  PAYOUT_ORDER_CHANGE
+  MEMBER_EXIT
+}
+
+enum GovernanceProposalState {
+  OPEN
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum GovernanceVoteChoice {
+  APPROVE
+  REJECT
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+  WHATSAPP
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  SKIPPED
+  SENT
+  FAILED
+}
+
+enum NotificationTemplateVersionStatus {
+  DRAFT
+  APPROVED
+}
+
+enum AuditAction {
+  USER_REGISTERED
+  USER_LOGIN
+  TOKEN_REFRESHED
+  EMAIL_VERIFIED
+  PHONE_VERIFIED
+  WALLET_CREATED
+  IDENTITY_VERIFIED
+  GROUP_CREATED
+  GROUP_STARTED
+  CONTRIBUTION_PAID
+  CYCLE_EVALUATED
+  CYCLE_ROLLED_OVER
+  DEFAULT_RECORDED
+  RECOVERY_RECORDED
+  PAYOUT_PROCESSED
+  COMMUNITY_SIGNAL_RECORDED
+  NOTIFICATION_TEMPLATE_PREVIEWED
+  NOTIFICATION_TEMPLATE_TEST_SENT
+  NOTIFICATION_TEMPLATE_DRAFT_CREATED
+  NOTIFICATION_TEMPLATE_APPROVED
+  NOTIFICATION_TEMPLATE_ROLLBACK_DRAFT_CREATED
+  GOVERNANCE_PROPOSAL_CREATED
+  GOVERNANCE_VOTE_CAST
+  GOVERNANCE_PROPOSAL_EXTENDED
+  GOVERNANCE_PROPOSAL_APPROVED
+  GOVERNANCE_PROPOSAL_REJECTED
+  MEMBER_EXIT_PROPOSAL_CREATED
+  MEMBER_EXIT_MEMBER_REMOVED
+  GROUP_TERMINATED
+  RECOVERY_ATTEMPT_RECORDED
+  COOPERATIVE_CREATED
+  COOPERATIVE_MEMBER_ADDED
+  WALLET_DEPOSITED
+  WALLET_WITHDRAWN
+  COOPERATIVE_VERIFIED
+  COOPERATIVE_REJECTED
+  COOPERATIVE_INVITATION_CREATED
+  COOPERATIVE_INVITATION_ACCEPTED
+  COOPERATIVE_INVITATION_DECLINED
+  COOPERATIVE_BULK_MEMBERS_ADDED
+  REPORT_FILED
+  REPORT_ASSIGNED
+  REPORT_RESOLVED
+  REPORT_DISMISSED
+  COOPERATIVE_MEMBER_PROMOTED
+  COOPERATIVE_GOVERNANCE_PROPOSAL_CREATED
+  COOPERATIVE_GOVERNANCE_VOTE_CAST
+  COOPERATIVE_GOVERNANCE_PROPOSAL_APPROVED
+  COOPERATIVE_GOVERNANCE_PROPOSAL_REJECTED
+  P2P_AGREEMENT_PROPOSED
+  P2P_AGREEMENT_ACCEPTED
+  P2P_AGREEMENT_DECLINED
+  P2P_AGREEMENT_CANCELLED
+  P2P_REPAYMENT_MADE
+  P2P_AGREEMENT_COMPLETED
+  P2P_AGREEMENT_DEFAULTED
+  TRADE_CREDIT_AGREEMENT_PROPOSED
+  TRADE_CREDIT_AGREEMENT_ACCEPTED
+  TRADE_CREDIT_AGREEMENT_DECLINED
+  TRADE_CREDIT_AGREEMENT_CANCELLED
+  TRADE_CREDIT_REPAYMENT_MADE
+  TRADE_CREDIT_AGREEMENT_COMPLETED
+  TRADE_CREDIT_AGREEMENT_DEFAULTED
+}
+
+enum RecoveryAttemptStatus {
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id                String            @id @default(cuid())
+  email             String            @unique
+  phone             String            @unique
+  passwordHash      String
+  firstName         String
+  lastName          String
+  role              UserRole          @default(INDIVIDUAL_USER)
+  verificationLevel VerificationLevel @default(LEVEL_0)
+  emailVerifiedAt   DateTime?
+  phoneVerifiedAt   DateTime?
+  lastLoginAt       DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  wallet            Wallet?
+  verification      UserVerification?
+  createdGroups     Group[]            @relation("CreatedGroups")
+  groupMemberships  GroupMember[]
+  groupJoinConsents GroupJoinConsent[]
+  sentGroupInvitations GroupInvitation[] @relation("SentGroupInvitations")
+  receivedGroupInvitations GroupInvitation[] @relation("ReceivedGroupInvitations")
+  groupJoinRequests GroupJoinRequest[]
+  contributionPayments ContributionPayment[]
+  payoutRecipients Payout[]
+  recipientCycles ContributionCycle[] @relation("CycleRecipient")
+  assistScore AssistScore?
+  assistScoreEvents AssistScoreEvent[]
+  sentCommunitySignals CommunityTrustSignal[] @relation("SentCommunitySignals")
+  receivedCommunitySignals CommunityTrustSignal[] @relation("ReceivedCommunitySignals")
+  auditLogs AuditLog[] @relation("ActorAuditLogs")
+  notifications Notification[]
+  notificationPreference NotificationPreference?
+  createdNotificationTemplateVersions NotificationTemplateVersion[] @relation("CreatedNotificationTemplateVersions")
+  approvedNotificationTemplateVersions NotificationTemplateVersion[] @relation("ApprovedNotificationTemplateVersions")
+  proposedGovernanceProposals GovernanceProposal[]
+  governanceVotes GovernanceVote[]
+  recoveryAttempts RecoveryAttempt[]
+  createdCooperatives Cooperative[] @relation("CreatedCooperatives")
+  verifiedCooperatives Cooperative[] @relation("VerifiedCooperatives")
+  cooperativeMemberships CooperativeMember[]
+  sentCooperativeInvitations CooperativeInvitation[] @relation("SentCooperativeInvitations")
+  receivedCooperativeInvitations CooperativeInvitation[] @relation("ReceivedCooperativeInvitations")
+  walletTransactions WalletTransaction[]
+  filedReports Report[] @relation("FiledReports")
+  assignedReports Report[] @relation("AssignedReports")
+  proposedCooperativeProposals CooperativeProposal[] @relation("ProposedCooperativeProposals")
+  cooperativeProposalVotes CooperativeProposalVote[]
+  lentP2PAgreements P2PAgreement[] @relation("LentP2PAgreements")
+  borrowedP2PAgreements P2PAgreement[] @relation("BorrowedP2PAgreements")
+  suppliedTradeCreditAgreements TradeCreditAgreement[] @relation("SuppliedTradeCreditAgreements")
+  boughtTradeCreditAgreements TradeCreditAgreement[] @relation("BoughtTradeCreditAgreements")
+
+  @@index([role])
+  @@index([verificationLevel])
+}
+
+model Wallet {
+  id                      String         @id @default(cuid())
+  userId                  String         @unique
+  provider                WalletProvider @default(MOCK)
+  providerWalletReference String         @unique
+  status                  WalletStatus   @default(ACTIVE)
+  balanceCached           Decimal        @default(0) @db.Decimal(14, 2)
+  currency                String         @default("NGN")
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+
+  user                    User           @relation(fields: [userId], references: [id])
+  transactions            WalletTransaction[]
+}
+
+model WalletTransaction {
+  id                String                   @id @default(cuid())
+  walletId          String
+  userId            String
+  type              WalletTransactionType
+  amount            Decimal                  @db.Decimal(14, 2)
+  currency          String                   @default("NGN")
+  status            WalletTransactionStatus  @default(COMPLETED)
+  providerReference String?
+  idempotencyKey    String                   @unique
+  metadata          Json?
+  createdAt         DateTime                 @default(now())
+
+  wallet            Wallet                   @relation(fields: [walletId], references: [id])
+  user              User                     @relation(fields: [userId], references: [id])
+
+  @@index([walletId])
+  @@index([userId])
+}
+
+model UserVerification {
+  id                         String    @id @default(cuid())
+  userId                     String    @unique
+  emailVerifiedAt            DateTime?
+  phoneVerifiedAt            DateTime?
+  identityVerifiedAt         DateTime?
+  selfieReference            String?
+  bankOwnershipVerifiedAt    DateTime?
+  monoConnectionReference    String?
+  financialProfileVerifiedAt DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  user                       User      @relation(fields: [userId], references: [id])
+}
+
+model Group {
+  id                   String                @id @default(cuid())
+  name                 String
+  description          String?
+  contributionAmount   Decimal               @db.Decimal(14, 2)
+  contributionFrequency ContributionFrequency
+  memberCap            Int
+  visibility           GroupVisibility       @default(PUBLIC)
+  collectionMethod     CollectionMethod      @default(WALLET)
+  adminFeeEnabled      Boolean               @default(false)
+  adminFeeAmount       Decimal               @default(0) @db.Decimal(14, 2)
+  adminFeeMode         AdminFeeMode          @default(TOP_UP)
+  trustTier            GroupTrustTier        @default(STANDARD)
+  enforcementMode      EnforcementMode       @default(STANDARD)
+  payoutMethod         PayoutMethod          @default(ROTATIONAL)
+  payoutOrderMethod    PayoutOrderMethod     @default(FIXED_ORDER)
+  status               GroupStatus           @default(OPEN)
+  createdById          String
+  cooperativeId        String?
+  startedAt            DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  createdBy            User                  @relation("CreatedGroups", fields: [createdById], references: [id])
+  cooperative          Cooperative?          @relation(fields: [cooperativeId], references: [id])
+  members              GroupMember[]
+  joinConsents         GroupJoinConsent[]
+  invitations          GroupInvitation[]
+  joinRequests         GroupJoinRequest[]
+  cycles               ContributionCycle[]
+  contributionPayments ContributionPayment[]
+  payouts              Payout[]
+  assistScoreEvents    AssistScoreEvent[]
+  communityTrustSignals CommunityTrustSignal[]
+  governanceProposals  GovernanceProposal[]
+  recoveryAttempts     RecoveryAttempt[]
+
+  @@index([status])
+  @@index([visibility])
+  @@index([createdById])
+  @@index([cooperativeId])
+}
+
+model Cooperative {
+  id                          String                        @id @default(cuid())
+  name                        String
+  description                 String?
+  status                      CooperativeStatus             @default(ACTIVE)
+  // Legal/compliance fields, per Nigerian cooperative society registration
+  // requirements (state Ministry of Commerce and Cooperatives certificate,
+  // not a CAC "RC" number). Required at creation — see
+  // docs/34-slice-25-cooperative-legal-compliance-and-bulk-onboarding.md.
+  legalName                   String
+  registrationNumber          String                        @unique
+  tin                         String
+  registrationCertificateReference String
+  verificationStatus          CooperativeVerificationStatus @default(PENDING_VERIFICATION)
+  verifiedAt                  DateTime?
+  verifiedById                String?
+  rejectionReason             String?
+  createdById                 String
+  createdAt                   DateTime                      @default(now())
+  updatedAt                   DateTime                      @updatedAt
+
+  createdBy   User                  @relation("CreatedCooperatives", fields: [createdById], references: [id])
+  verifiedBy  User?                 @relation("VerifiedCooperatives", fields: [verifiedById], references: [id])
+  members     CooperativeMember[]
+  invitations CooperativeInvitation[]
+  proposals   CooperativeProposal[]
+  groups      Group[]
+
+  @@index([status])
+  @@index([verificationStatus])
+  @@index([createdById])
+}
+
+model CooperativeMember {
+  id            String                   @id @default(cuid())
+  cooperativeId String
+  userId        String
+  role          CooperativeMemberRole    @default(MEMBER)
+  status        CooperativeMemberStatus  @default(ACTIVE)
+  joinedAt      DateTime                 @default(now())
+
+  cooperative   Cooperative              @relation(fields: [cooperativeId], references: [id])
+  user          User                     @relation(fields: [userId], references: [id])
+  targetedByProposals CooperativeProposal[]
+
+  @@unique([cooperativeId, userId])
+  @@index([cooperativeId])
+  @@index([userId])
+}
+
+model CooperativeInvitation {
+  id            String                       @id @default(cuid())
+  cooperativeId String
+  invitedUserId String
+  invitedById   String
+  status        CooperativeInvitationStatus  @default(PENDING)
+  message       String?
+  createdAt     DateTime                     @default(now())
+  respondedAt   DateTime?
+
+  cooperative   Cooperative                  @relation(fields: [cooperativeId], references: [id])
+  invitedUser   User                         @relation("ReceivedCooperativeInvitations", fields: [invitedUserId], references: [id])
+  invitedBy     User                         @relation("SentCooperativeInvitations", fields: [invitedById], references: [id])
+
+  @@unique([cooperativeId, invitedUserId])
+  @@index([invitedUserId])
+  @@index([invitedById])
+  @@index([cooperativeId])
+  @@index([status])
+}
+
+enum CooperativeProposalType {
+  ADMIN_DEMOTION
+  MEMBER_REMOVAL
+}
+
+enum CooperativeProposalState {
+  OPEN
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+// Multi-admin role management: promoting a member to admin is a direct,
+// unilateral action by any current admin (purely additive, low risk).
+// Demoting an admin or removing a member is consequential and requires a
+// vote among current admins instead, so no single admin can unilaterally
+// seize sole control by demoting every peer. Mirrors the Group-level
+// GovernanceProposal/GovernanceVote pattern, scoped to cooperative admins
+// only rather than the full membership.
+model CooperativeProposal {
+  id             String                   @id @default(cuid())
+  cooperativeId  String
+  proposedById   String
+  targetMemberId String
+  type           CooperativeProposalType
+  state          CooperativeProposalState @default(OPEN)
+  reason         String
+  quorumRequired Int
+  votingEndsAt   DateTime
+  createdAt      DateTime                 @default(now())
+  resolvedAt     DateTime?
+
+  cooperative    Cooperative              @relation(fields: [cooperativeId], references: [id])
+  proposedBy     User                     @relation("ProposedCooperativeProposals", fields: [proposedById], references: [id])
+  targetMember   CooperativeMember        @relation(fields: [targetMemberId], references: [id])
+  votes          CooperativeProposalVote[]
+
+  @@index([cooperativeId])
+  @@index([state])
+  @@index([targetMemberId])
+}
+
+model CooperativeProposalVote {
+  id         String               @id @default(cuid())
+  proposalId String
+  userId     String
+  vote       GovernanceVoteChoice
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  proposal   CooperativeProposal  @relation(fields: [proposalId], references: [id])
+  user       User                 @relation(fields: [userId], references: [id])
+
+  @@unique([proposalId, userId])
+  @@index([proposalId])
+  @@index([userId])
+}
+
+model GroupInvitation {
+  id            String                @id @default(cuid())
+  groupId       String
+  invitedUserId String
+  invitedById   String
+  status        GroupInvitationStatus @default(PENDING)
+  message       String?
+  createdAt     DateTime              @default(now())
+  respondedAt   DateTime?
+
+  group         Group                 @relation(fields: [groupId], references: [id])
+  invitedUser   User                  @relation("ReceivedGroupInvitations", fields: [invitedUserId], references: [id])
+  invitedBy     User                  @relation("SentGroupInvitations", fields: [invitedById], references: [id])
+
+  @@unique([groupId, invitedUserId])
+  @@index([invitedUserId])
+  @@index([invitedById])
+  @@index([groupId])
+  @@index([status])
+}
+
+model GroupJoinRequest {
+  id          String                 @id @default(cuid())
+  groupId     String
+  userId      String
+  status      GroupJoinRequestStatus @default(PENDING)
+  message     String?
+  createdAt   DateTime               @default(now())
+  respondedAt DateTime?
+
+  group       Group                  @relation(fields: [groupId], references: [id])
+  user        User                   @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@index([groupId])
+  @@index([status])
+}
+
+model ContributionCycle {
+  id                String       @id @default(cuid())
+  groupId           String
+  cycleNumber       Int
+  dueAt             DateTime
+  graceEndsAt       DateTime?
+  recipientUserId   String
+  state             CycleState   @default(COLLECTING)
+  expectedTotal     Decimal      @db.Decimal(14, 2)
+  collectedTotal    Decimal      @default(0) @db.Decimal(14, 2)
+  platformFeeAmount Decimal      @default(0) @db.Decimal(14, 2)
+  adminFeeEnabled  Boolean      @default(false)
+  adminFeeAmount    Decimal      @default(0) @db.Decimal(14, 2)
+  adminFeeTotalAmount Decimal    @default(0) @db.Decimal(14, 2)
+  adminFeeMode      AdminFeeMode @default(TOP_UP)
+  payoutAmount      Decimal      @default(0) @db.Decimal(14, 2)
+  lateFeeTotalAmount Decimal     @default(0) @db.Decimal(14, 2)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  group             Group        @relation(fields: [groupId], references: [id])
+  recipient         User         @relation("CycleRecipient", fields: [recipientUserId], references: [id])
+  payments          ContributionPayment[]
+  payout            Payout?
+  assistScoreEvents AssistScoreEvent[]
+  recoveryAttempts  RecoveryAttempt[]
+
+  @@unique([groupId, cycleNumber])
+  @@index([groupId])
+  @@index([recipientUserId])
+  @@index([state])
+}
+
+model ContributionPayment {
+  id                  String                    @id @default(cuid())
+  cycleId             String
+  groupId             String
+  userId              String
+  walletTransactionId String?
+  amount              Decimal                   @db.Decimal(14, 2)
+  lateFeeAmount       Decimal                   @default(0) @db.Decimal(14, 2)
+  dueAt               DateTime
+  paidAt              DateTime?
+  status              ContributionPaymentStatus @default(PENDING)
+  failureReason       String?
+  idempotencyKey      String                    @unique
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  cycle               ContributionCycle         @relation(fields: [cycleId], references: [id])
+  group               Group                     @relation(fields: [groupId], references: [id])
+  user                User                      @relation(fields: [userId], references: [id])
+
+  @@unique([cycleId, userId])
+  @@index([groupId])
+  @@index([userId])
+  @@index([status])
+}
+
+model Payout {
+  id                String       @id @default(cuid())
+  cycleId           String       @unique
+  groupId           String
+  recipientUserId   String
+  amount            Decimal      @db.Decimal(14, 2)
+  platformFeeAmount Decimal      @db.Decimal(14, 2)
+  status            PayoutStatus @default(PENDING)
+  providerReference String?
+  idempotencyKey    String       @unique
+  initiatedAt       DateTime     @default(now())
+  completedAt       DateTime?
+  failureReason     String?
+
+  cycle             ContributionCycle @relation(fields: [cycleId], references: [id])
+  group             Group             @relation(fields: [groupId], references: [id])
+  recipient         User              @relation(fields: [recipientUserId], references: [id])
+
+  @@index([groupId])
+  @@index([recipientUserId])
+  @@index([status])
+}
+
+model RecoveryAttempt {
+  id                String                @id @default(cuid())
+  groupId           String
+  cycleId           String
+  userId            String
+  amount            Decimal               @db.Decimal(14, 2)
+  attemptNumber     Int
+  status            RecoveryAttemptStatus
+  providerReference String?
+  failureReason     String?
+  attemptedAt       DateTime              @default(now())
+
+  group             Group                 @relation(fields: [groupId], references: [id])
+  cycle             ContributionCycle     @relation(fields: [cycleId], references: [id])
+  user              User                  @relation(fields: [userId], references: [id])
+
+  @@index([groupId])
+  @@index([cycleId])
+  @@index([userId])
+}
+
+model GroupMember {
+  id        String            @id @default(cuid())
+  groupId   String
+  userId    String
+  role      GroupMemberRole   @default(MEMBER)
+  status    GroupMemberStatus @default(ACTIVE)
+  adminFeeMode AdminFeeMode   @default(TOP_UP)
+  payoutOrder  Int?
+  joinedAt  DateTime          @default(now())
+
+  group     Group             @relation(fields: [groupId], references: [id])
+  user      User              @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@index([groupId])
+}
+
+model GroupJoinConsent {
+  id           String   @id @default(cuid())
+  groupId      String
+  userId       String
+  termsVersion String
+  adminFeeMode AdminFeeMode @default(TOP_UP)
+  consentedAt  DateTime @default(now())
+
+  group        Group    @relation(fields: [groupId], references: [id])
+  user         User     @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@index([groupId])
+}
+
+model GovernanceProposal {
+  id              String                  @id @default(cuid())
+  groupId         String
+  proposedById    String
+  type            GovernanceProposalType  @default(PAYOUT_ORDER_CHANGE)
+  state           GovernanceProposalState @default(OPEN)
+  payload         Json
+  quorumRequired  Int
+  votingStartsAt  DateTime                @default(now())
+  votingEndsAt    DateTime
+  extensionCount  Int                     @default(0)
+  createdAt       DateTime                @default(now())
+  resolvedAt      DateTime?
+
+  group           Group                   @relation(fields: [groupId], references: [id])
+  proposedBy      User                    @relation(fields: [proposedById], references: [id])
+  votes           GovernanceVote[]
+
+  @@index([groupId])
+  @@index([state])
+}
+
+model GovernanceVote {
+  id         String               @id @default(cuid())
+  proposalId String
+  userId     String
+  vote       GovernanceVoteChoice
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  proposal   GovernanceProposal   @relation(fields: [proposalId], references: [id])
+  user       User                 @relation(fields: [userId], references: [id])
+
+  @@unique([proposalId, userId])
+  @@index([proposalId])
+  @@index([userId])
+}
+
+model AssistScore {
+  id                            String        @id @default(cuid())
+  userId                        String        @unique
+  score                         Int           @default(50)
+  confidence                    AtsConfidence @default(LOW)
+  identityTrustScore            Int           @default(0)
+  financialStabilityScore       Int           @default(0)
+  contributionReliabilityScore  Int           @default(0)
+  communityTrustScore           Int           @default(0)
+  walletDisciplineScore         Int           @default(0)
+  calculatedAt                  DateTime      @default(now())
+
+  user                          User          @relation(fields: [userId], references: [id])
+}
+
+model AssistScoreEvent {
+  id        String       @id @default(cuid())
+  userId    String
+  groupId   String?
+  cycleId   String?
+  eventType AtsEventType
+  points    Int
+  metadata  Json?
+  createdAt DateTime     @default(now())
+
+  user      User         @relation(fields: [userId], references: [id])
+  group     Group?       @relation(fields: [groupId], references: [id])
+  cycle     ContributionCycle? @relation(fields: [cycleId], references: [id])
+
+  @@index([userId])
+  @@index([groupId])
+  @@index([cycleId])
+  @@index([eventType])
+}
+
+model CommunityTrustSignal {
+  id          String              @id @default(cuid())
+  groupId     String
+  fromUserId  String
+  toUserId    String
+  signalType  CommunitySignalType
+  message     String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  group       Group               @relation(fields: [groupId], references: [id])
+  fromUser    User                @relation("SentCommunitySignals", fields: [fromUserId], references: [id])
+  toUser      User                @relation("ReceivedCommunitySignals", fields: [toUserId], references: [id])
+
+  @@unique([groupId, fromUserId, toUserId])
+  @@index([groupId])
+  @@index([fromUserId])
+  @@index([toUserId])
+  @@index([signalType])
+}
+
+enum P2PAgreementStatus {
+  PROPOSED
+  ACTIVE
+  DECLINED
+  CANCELLED
+  COMPLETED
+  DEFAULTED
+}
+
+// First slice of the "Peer-to-Peer Financial Agreements" roadmap use case
+// (docs/21-roadmap-future-use-cases.md): Person A lends Person B money.
+// Assist NG provides the digital agreement, repayment tracking, and the
+// disbursement/repayment rails via the existing wallet system — it never
+// holds or lends the money itself, both legs are just wallet transfers
+// between the two parties' own wallets. MVP scope: a single lump-sum
+// principal + interest repayable by one due date, not an installment
+// schedule (that's a natural follow-up, not in this slice).
+model P2PAgreement {
+  id                      String             @id @default(cuid())
+  lenderId                String
+  borrowerId              String
+  principalAmount         Decimal            @db.Decimal(14, 2)
+  interestAmount          Decimal            @default(0) @db.Decimal(14, 2)
+  totalRepayable          Decimal            @db.Decimal(14, 2)
+  repaidTotal             Decimal            @default(0) @db.Decimal(14, 2)
+  purpose                 String?
+  // The lender supplies these at proposal time, asserting (not verifying)
+  // that the number is reachable on WhatsApp. If set, propose() sends a
+  // one-off mock WhatsApp invite via NotificationsService#sendWhatsAppMessage()
+  // and stamps whatsappInviteSentAt — same fire-once pattern as reminderSentAt.
+  borrowerPhone           String?
+  borrowerWhatsappOptIn   Boolean            @default(false)
+  whatsappInviteSentAt    DateTime?
+  dueAt                   DateTime
+  status                  P2PAgreementStatus @default(PROPOSED)
+  disbursementTransactionId String?
+  proposedAt              DateTime           @default(now())
+  respondedAt             DateTime?
+  completedAt             DateTime?
+  defaultedAt             DateTime?
+  reminderSentAt          DateTime?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  lender                  User               @relation("LentP2PAgreements", fields: [lenderId], references: [id])
+  borrower                User               @relation("BorrowedP2PAgreements", fields: [borrowerId], references: [id])
+  repayments              P2PRepayment[]
+
+  @@index([lenderId])
+  @@index([borrowerId])
+  @@index([status])
+}
+
+model P2PRepayment {
+  id                  String       @id @default(cuid())
+  agreementId         String
+  amount              Decimal      @db.Decimal(14, 2)
+  walletTransactionId String?
+  idempotencyKey      String       @unique
+  paidAt              DateTime     @default(now())
+  createdAt           DateTime     @default(now())
+
+  agreement           P2PAgreement @relation(fields: [agreementId], references: [id])
+
+  @@index([agreementId])
+}
+
+enum TradeCreditAgreementStatus {
+  PROPOSED
+  ACTIVE
+  DECLINED
+  CANCELLED
+  COMPLETED
+  DEFAULTED
+}
+
+// Second roadmap use case (docs/21-roadmap-future-use-cases.md, "Trade
+// Credit"): a supplier evaluates a buyer's ATS profile/verification level
+// instead of informal reputation, then extends goods on credit. Unlike
+// P2PAgreement, accepting a trade credit agreement does NOT move any
+// wallet funds — the goods themselves change hands off-platform; Assist
+// NG only tracks the resulting repayment obligation. Repayment is a real
+// wallet transfer from buyer to supplier, same as P2P.
+model TradeCreditAgreement {
+  id               String                     @id @default(cuid())
+  supplierId       String
+  buyerId          String
+  goodsDescription String
+  creditAmount     Decimal                    @db.Decimal(14, 2)
+  repaidTotal      Decimal                    @default(0) @db.Decimal(14, 2)
+  dueAt            DateTime
+  status           TradeCreditAgreementStatus @default(PROPOSED)
+  proposedAt       DateTime                   @default(now())
+  respondedAt      DateTime?
+  completedAt      DateTime?
+  defaultedAt      DateTime?
+  reminderSentAt   DateTime?
+  // Same lender->borrower WhatsApp invite pattern as P2PAgreement: the
+  // supplier asserts the buyer's number is reachable on WhatsApp.
+  buyerPhone            String?
+  buyerWhatsappOptIn    Boolean                @default(false)
+  whatsappInviteSentAt  DateTime?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  supplier         User                       @relation("SuppliedTradeCreditAgreements", fields: [supplierId], references: [id])
+  buyer            User                       @relation("BoughtTradeCreditAgreements", fields: [buyerId], references: [id])
+  repayments       TradeCreditRepayment[]
+
+  @@index([supplierId])
+  @@index([buyerId])
+  @@index([status])
+}
+
+model TradeCreditRepayment {
+  id                  String                @id @default(cuid())
+  agreementId         String
+  amount              Decimal               @db.Decimal(14, 2)
+  walletTransactionId String?
+  idempotencyKey      String                @unique
+  paidAt              DateTime              @default(now())
+  createdAt           DateTime              @default(now())
+
+  agreement           TradeCreditAgreement  @relation(fields: [agreementId], references: [id])
+
+  @@index([agreementId])
+}
+
+enum ReportCategory {
+  FRAUD
+  PAYMENT_DISPUTE
+  HARASSMENT
+  MISCONDUCT
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+// Compliance/escalation reporting: any user can flag a problem with
+// another user, a group, a cooperative, or a specific cycle/transaction.
+// A platform admin triages (assigns to self), then resolves or dismisses
+// with notes. targetType/targetId follow the same loose string-typed
+// polymorphic-reference pattern as AuditLog below, rather than a formal
+// relation, since the target can be one of several unrelated models.
+model Report {
+  id              String         @id @default(cuid())
+  reporterId      String
+  category        ReportCategory
+  targetType      String
+  targetId        String?
+  description     String
+  status          ReportStatus   @default(OPEN)
+  assignedToId    String?
+  resolutionNotes String?
+  createdAt       DateTime       @default(now())
+  resolvedAt      DateTime?
+
+  reporter        User           @relation("FiledReports", fields: [reporterId], references: [id])
+  assignedTo      User?          @relation("AssignedReports", fields: [assignedToId], references: [id])
+
+  @@index([reporterId])
+  @@index([status])
+  @@index([category])
+  @@index([assignedToId])
+  @@index([targetType, targetId])
+}
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  actorUserId String?
+  action      AuditAction
+  targetType  String
+  targetId    String?
+  metadata    Json?
+  createdAt   DateTime    @default(now())
+
+  actorUser   User?       @relation("ActorAuditLogs", fields: [actorUserId], references: [id])
+
+  @@index([actorUserId])
+  @@index([action])
+  @@index([targetType])
+  @@index([targetId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType @default(SYSTEM)
+  title     String
+  body      String
+  metadata  Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user      User             @relation(fields: [userId], references: [id])
+  deliveries NotificationDelivery[]
+
+  @@index([userId])
+  @@index([type])
+  @@index([readAt])
+  @@index([createdAt])
+}
+
+model NotificationPreference {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  inAppEnabled Boolean  @default(true)
+  emailEnabled Boolean  @default(false)
+  smsEnabled   Boolean  @default(false)
+  pushEnabled  Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id])
+}
+
+model NotificationDelivery {
+  id             String                     @id @default(cuid())
+  notificationId String
+  channel        NotificationChannel
+  status         NotificationDeliveryStatus @default(QUEUED)
+  provider       String?
+  providerRef    String?
+  errorMessage   String?
+  attemptedAt    DateTime?
+  createdAt      DateTime                   @default(now())
+
+  notification   Notification               @relation(fields: [notificationId], references: [id])
+
+  @@index([notificationId])
+  @@index([channel])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model NotificationTemplateVersion {
+  id           String                            @id @default(cuid())
+  templateKey  String
+  locale       String                            @default("en-NG")
+  channel      NotificationChannel
+  title        String
+  body         String
+  status       NotificationTemplateVersionStatus @default(DRAFT)
+  version      Int
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime                          @default(now())
+  updatedAt    DateTime                          @updatedAt
+
+  createdBy    User                              @relation("CreatedNotificationTemplateVersions", fields: [createdById], references: [id])
+  approvedBy   User?                             @relation("ApprovedNotificationTemplateVersions", fields: [approvedById], references: [id])
+
+  @@unique([templateKey, locale, channel, version])
+  @@index([templateKey, locale, channel, status])
+  @@index([createdById])
+  @@index([approvedById])
+  @@index([createdAt])
+}

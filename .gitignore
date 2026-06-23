@@ -1,0 +1,13 @@
+node_modules/
+.claude/
+.turbo/
+.next/
+dist/
+build/
+coverage/
+.expo/
+.env
+.env.local
+.env.*.local
+*.log
+*.tsbuildinfo

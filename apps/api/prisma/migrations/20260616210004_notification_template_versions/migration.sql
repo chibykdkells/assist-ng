@@ -1,0 +1,5 @@
+-- RenameIndex
+ALTER INDEX "NotificationTemplateVersion_templateKey_locale_channel_status_i" RENAME TO "NotificationTemplateVersion_templateKey_locale_channel_stat_idx";
+
+-- RenameIndex
+ALTER INDEX "NotificationTemplateVersion_templateKey_locale_channel_version_" RENAME TO "NotificationTemplateVersion_templateKey_locale_channel_vers_key";

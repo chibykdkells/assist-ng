@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "ASSIST",
+    "slug": "assist",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "assist",
+    "userInterfaceStyle": "light"
+  }
+}
+

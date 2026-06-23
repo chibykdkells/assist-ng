@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@assist/shared": ["packages/shared/src/index.ts"],
+      "@assist/config": ["packages/config/src/index.ts"],
+      "@assist/ui": ["packages/ui/src/index.ts"]
+    }
+  }
+}
+
