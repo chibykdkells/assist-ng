@@ -59,39 +59,39 @@ export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: 
 
 export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
   if (role === "GROUP_ADMIN") {
+    // Business account: Invoice is primary feature (most frequent use)
     return [
-      { id: "home", label: "Home", icon: "H", tone: "software" },
-      { id: "wallet", label: "Wallet", icon: "N", tone: "health" },
-      { id: "trust", label: "Trust", icon: "T", tone: "office" },
-      { id: "tradecredit", label: "Trade", icon: "R", tone: "utilities" }
+      { id: "invoice", label: "Send Invoice", icon: "📄", tone: "software" },
+      { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+      { id: "tradecredit", label: "Trade", icon: "🤝", tone: "utilities" },
+      { id: "home", label: "Home", icon: "🏠", tone: "software" }
     ];
   }
 
   const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
   return [
-    { id: "home", label: "Home", icon: "H", tone: "software" },
-    { id: "wallet", label: "Wallet", icon: "N", tone: "health" },
-    { id: "trust", label: "Trust", icon: "T", tone: "office" },
-    { id: "groups", label: groupsLabel, icon: "G", tone: "food" }
+    { id: "home", label: "Home", icon: "🏠", tone: "software" },
+    { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+    { id: "trust", label: "Trust", icon: "⭐", tone: "office" },
+    { id: "groups", label: groupsLabel, icon: "👥", tone: "food" }
   ];
 }
 
 export function mobileOverflowFor(role: UserRole): MobileTabDef[] {
-  const lendingLabel = role === "GROUP_ADMIN" ? "Trade Agreements" : "Personal Lending";
+  const lendingLabel = role === "GROUP_ADMIN" ? "Personal Lending" : "Personal Lending";
   const base: MobileTabDef[] = [
-    { id: "profile", label: "Account", icon: "A", tone: "neutral" },
-    { id: "lending", label: lendingLabel, icon: "L", tone: "office" },
-    { id: "reports", label: "My Reports", icon: "!", tone: "transport" },
-    { id: "settings", label: "Settings", icon: "S", tone: "software" },
-    { id: "support", label: "Support", icon: "?", tone: "health" }
+    { id: "profile", label: "Account", icon: "👤", tone: "neutral" },
+    { id: "lending", label: lendingLabel, icon: "💳", tone: "office" },
+    { id: "reports", label: "My Reports", icon: "📋", tone: "transport" },
+    { id: "settings", label: "Settings", icon: "⚙️", tone: "software" },
+    { id: "support", label: "Support", icon: "❓", tone: "health" }
   ];
 
-  if (role === "GROUP_ADMIN") {
-    base.splice(1, 0, { id: "invoice", label: "Send Invoice", icon: "🧾", tone: "software" });
-  }
+  // Invoice now in primary nav for GROUP_ADMIN, so removed from overflow
+  // Trade credit in primary nav for GROUP_ADMIN, so not needed here
 
   if (role !== "GROUP_ADMIN") {
-    base.splice(2, 0, { id: "tradecredit", label: "Trade Credit", icon: "R", tone: "utilities" });
+    base.splice(2, 0, { id: "tradecredit", label: "Trade Credit", icon: "🤝", tone: "utilities" });
   }
 
   return base;
