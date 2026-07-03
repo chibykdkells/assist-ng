@@ -80,7 +80,6 @@ import {
   type MobileTabDef
 } from "./src/navigation";
 import { WalletScreen as ExtractedWalletScreen } from "./src/screens/wallet-screen";
-import { extractInvoiceFromImage, type ExtractedInvoiceData } from "./src/ocr/invoice-parser";
 
 type LoadingState =
   | "idle"
@@ -2580,10 +2579,6 @@ function InvoiceScreen({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // OCR extraction
-  const [extracting, setExtracting] = useState(false);
-  const [ocrConfidence, setOcrConfidence] = useState<"high" | "medium" | "low" | null>(null);
-
   // Customer info (both paths)
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -2598,49 +2593,12 @@ function InvoiceScreen({
   const waNumber = invoiceWhatsAppNumber(customerPhone);
   const canCreateTrade = customerName.trim() && waNumber.length >= 11 && balance > 0;
 
-  // Extract invoice data from image using ML Kit OCR
-  async function extractAndFillInvoice(imageUri: string) {
-    setExtracting(true);
-    setFeedback(null);
-
-    try {
-      const result = await extractInvoiceFromImage(imageUri);
-
-      if (!result.success) {
-        setFeedback(`❌ ${result.error}\n\nPlease enter details manually.`);
-        setMode("review");
-        setExtracting(false);
-        return;
-      }
-
-      const extracted = result.data!;
-      setOcrConfidence(result.confidence || null);
-
-      // Auto-fill form with extracted data
-      if (extracted.customerName) setCustomerName(extracted.customerName);
-      if (extracted.customerPhone) setCustomerPhone(extracted.customerPhone);
-      if (extracted.totalSold) setTotalSold(extracted.totalSold);
-      if (extracted.amountPaid) setAmountPaid(extracted.amountPaid);
-
-      // Add extracted items if found
-      if (extracted.items.length > 0) {
-        setItems(extracted.items.map((item) => ({ ...item, id: Math.random().toString(36).slice(2) })));
-      }
-
-      // Show success message with confidence
-      const confidenceEmoji = result.confidence === "high" ? "✅" : result.confidence === "medium" ? "⚠️" : "❓";
-      setFeedback(
-        `${confidenceEmoji} OCR extraction complete.\n\nReview and edit details below. Fields marked may need your attention.`
-      );
-      setMode("review");
-    } catch (error) {
-      setFeedback(
-        `⚠️ OCR error: ${error instanceof Error ? error.message : "Unknown error"}\n\nPlease enter details manually.`
-      );
-      setMode("review");
-    } finally {
-      setExtracting(false);
-    }
+  // Photo is kept as a visual reference; the trader fills the details below.
+  // Automatic text detection (OCR) needs a native build and will be added as a
+  // separate step — see docs. For now we go straight to the review form.
+  function useCapturedPhoto() {
+    setFeedback("📸 Photo saved. Now fill in the customer and amount details below.");
+    setMode("review");
   }
 
   async function captureFromCamera() {
@@ -2652,7 +2610,7 @@ function InvoiceScreen({
     const result = await ImagePicker.launchCameraAsync({ quality: 0.6 });
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
-      await extractAndFillInvoice(result.assets[0].uri);
+      useCapturedPhoto();
     }
   }
 
@@ -2660,7 +2618,7 @@ function InvoiceScreen({
     const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.6 });
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
-      await extractAndFillInvoice(result.assets[0].uri);
+      useCapturedPhoto();
     }
   }
 
@@ -2792,54 +2750,32 @@ function InvoiceScreen({
           {imageUri ? (
             <View style={styles.invoiceCapturePreview}>
               <Image source={{ uri: imageUri }} style={styles.invoiceCaptureImage} />
-              {extracting ? (
-                <View style={styles.ocrExtractingOverlay}>
-                  <ActivityIndicator color={theme.onPrimary} size="large" />
-                  <Text style={styles.ocrExtractingText}>Reading invoice...</Text>
-                </View>
-              ) : null}
               <View style={styles.invoiceCaptureActions}>
-                <Pressable onPress={captureFromCamera} disabled={extracting} style={styles.invoiceCaptureAction}>
+                <Pressable onPress={captureFromCamera} style={styles.invoiceCaptureAction}>
                   <Text style={styles.invoiceCaptureActionText}>📷 Retake</Text>
                 </Pressable>
-                <Pressable onPress={pickFromGallery} disabled={extracting} style={styles.invoiceCaptureAction}>
+                <Pressable onPress={pickFromGallery} style={styles.invoiceCaptureAction}>
                   <Text style={styles.invoiceCaptureActionText}>📁 Choose</Text>
                 </Pressable>
               </View>
-              {ocrConfidence ? (
-                <View
-                  style={[
-                    styles.ocrConfidenceBadge,
-                    ocrConfidence === "high"
-                      ? styles.ocrConfidenceHigh
-                      : ocrConfidence === "medium"
-                        ? styles.ocrConfidenceMedium
-                        : styles.ocrConfidenceLow,
-                  ]}
-                >
-                  <Text style={styles.ocrConfidenceText}>
-                    {ocrConfidence === "high" ? "✅ High confidence" : ocrConfidence === "medium" ? "⚠️ Medium confidence" : "❓ Low confidence"}
-                  </Text>
-                </View>
-              ) : null}
             </View>
           ) : (
             <View style={styles.invoiceScanCard}>
               <Text style={styles.invoiceScanIcon}>📷</Text>
-              <Text style={styles.invoiceScanTitle}>Scan the receipt/invoice</Text>
-              <Text style={styles.invoiceScanHint}>Take a clear photo — we'll read it using on-device ML (free, offline)</Text>
+              <Text style={styles.invoiceScanTitle}>Snap the receipt/invoice</Text>
+              <Text style={styles.invoiceScanHint}>Keep a photo of the paper for your records, then fill in the details below.</Text>
               <View style={styles.invoiceCaptureActions}>
-                <Pressable onPress={captureFromCamera} style={styles.invoiceScanPrimary} disabled={extracting}>
+                <Pressable onPress={captureFromCamera} style={styles.invoiceScanPrimary}>
                   <Text style={styles.invoiceScanPrimaryText}>📷  Take photo</Text>
                 </Pressable>
-                <Pressable onPress={pickFromGallery} style={styles.invoiceScanSecondary} disabled={extracting}>
+                <Pressable onPress={pickFromGallery} style={styles.invoiceScanSecondary}>
                   <Text style={styles.invoiceScanSecondaryText}>Upload file</Text>
                 </Pressable>
               </View>
             </View>
           )}
 
-          {feedback ? <AlertBanner title={extracting ? "Extracting..." : "Result"} body={feedback} tone={feedback.includes("❌") ? "danger" : "info"} /> : null}
+          {feedback ? <AlertBanner title="Next" body={feedback} tone="info" /> : null}
         </View>
       ) : null}
 
