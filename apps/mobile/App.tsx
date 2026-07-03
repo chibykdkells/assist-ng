@@ -121,6 +121,7 @@ type VerificationStatusResponse = {
 // API URL: Use localhost for local dev, can be overridden in settings
 // For physical devices on same network, set to: http://192.168.x.x:3007/api
 const defaultApiBaseUrl = "http://localhost:3007/api";
+let currentApiBaseUrl = defaultApiBaseUrl; // Will be updated by App component if needed
 
 // "Secure Infrastructure" design system tokens — same values adopted into
 // apps/web/app/styles.css (Slice 40), pulled from the Stitch project
@@ -349,6 +350,11 @@ export default function App() {
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const [apiBaseUrl, setApiBaseUrl] = useState(defaultApiBaseUrl);
   const [verificationToken, setVerificationToken] = useState("1234");
+
+  // Keep module-level currentApiBaseUrl in sync with state for API requests
+  useEffect(() => {
+    currentApiBaseUrl = apiBaseUrl;
+  }, [apiBaseUrl]);
   const [registeredUser, setRegisteredUser] = useState<RegisterResponse["user"] | null>(null);
   const [nextVerificationStep, setNextVerificationStep] =
     useState<RegisterResponse["nextStep"] | AuthVerificationResponse["nextStep"] | null>(null);
@@ -6504,7 +6510,7 @@ async function apiRequest<T>(
     method?: "GET" | "PATCH" | "POST";
   } = {}
 ) {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetch(`${currentApiBaseUrl}${path}`, {
     method: options.method ?? "GET",
     headers: {
       ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
