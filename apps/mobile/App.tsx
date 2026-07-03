@@ -1898,7 +1898,7 @@ export default function App() {
                 onNavigate={setMobileTab}
               />
               {session.user.role === "GROUP_ADMIN" ? (
-                <BusinessDashboardCard assistScore={assistScore} onNavigate={setMobileTab} user={session.user} />
+                <BusinessDashboardCard assistScore={assistScore} onNavigate={setMobileTab} user={session.user} agreements={myTradeCreditAgreements.agreements} userId={session.user.id} />
               ) : session.user.role === "COOPERATIVE_ADMIN" ? (
                 <CooperativeDashboardCard groups={groups} onNavigate={setMobileTab} user={session.user} />
               ) : (
@@ -3684,15 +3684,48 @@ function DashboardSummaryCard({
 }
 
 function BusinessDashboardCard({
+  agreements,
   assistScore,
   onNavigate,
-  user
+  user,
+  userId
 }: {
+  agreements: TradeCreditAgreementsMineListResponse["agreements"];
   assistScore: AssistScoreResponse | null;
   onNavigate: (tab: MobileTab) => void;
   user: LoginResponse["user"];
+  userId: string;
 }) {
   const score = assistScore?.score.score ?? 75;
+
+  // Calculate real metrics from agreements
+  const metrics = agreements.reduce(
+    (acc, agreement) => {
+      const isSupplier = agreement.supplierId === userId;
+      if (isSupplier) {
+        acc.receivables += agreement.creditAmount;
+        acc.outstanding += agreement.outstanding;
+      }
+      if (agreement.status === "ACTIVE" || agreement.status === "PROPOSED") {
+        acc.active += 1;
+      }
+      // Count agreements created this month
+      const createdDate = new Date(agreement.createdAt);
+      const now = new Date();
+      if (createdDate.getMonth() === now.getMonth() && createdDate.getFullYear() === now.getFullYear()) {
+        acc.monthlyVolume += agreement.creditAmount;
+      }
+      return acc;
+    },
+    { receivables: 0, outstanding: 0, active: 0, monthlyVolume: 0 }
+  );
+
+  // Simple bar chart: last 5 agreement amounts (normalized for display)
+  const recentAgreements = agreements
+    .filter((a) => a.supplierId === userId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 5)
+    .map((a) => Math.min(100, (a.creditAmount / 1000000) * 100)); // Normalize to 100px max
 
   return (
     <View style={styles.businessDashboard}>
@@ -3710,11 +3743,11 @@ function BusinessDashboardCard({
       <View style={styles.businessMetricCard}>
         <Text style={styles.cardKicker}>Total receivables</Text>
         <View style={styles.businessMetricRow}>
-          <Text style={styles.businessMetricValue}>NGN 12.8M</Text>
-          <Text style={styles.businessGain}>+12% vs LY</Text>
+          <Text style={styles.businessMetricValue}>₦{(metrics.receivables / 1000000).toFixed(1)}M</Text>
+          <Text style={styles.businessGain}>₦{(metrics.outstanding / 1000).toFixed(0)}k outstanding</Text>
         </View>
         <View style={styles.businessBars}>
-          {[38, 52, 74, 58, 86].map((height, index) => (
+          {recentAgreements.map((height, index) => (
             <View key={index} style={[styles.businessBar, { height }]} />
           ))}
         </View>
@@ -3723,22 +3756,22 @@ function BusinessDashboardCard({
       <View style={styles.businessMetricGrid}>
         <View style={styles.businessMetricSmall}>
           <Text style={styles.cardKicker}>Active agreements</Text>
-          <Text style={styles.businessMetricValue}>42</Text>
-          <Text style={styles.businessChip}>8 expiring soon</Text>
+          <Text style={styles.businessMetricValue}>{metrics.active}</Text>
+          <Text style={styles.businessChip}>{metrics.outstanding > 0 ? "Collecting" : "On track"}</Text>
         </View>
         <View style={styles.businessMetricSmall}>
           <Text style={styles.cardKicker}>Monthly credit volume</Text>
-          <Text style={styles.businessMetricValue}>NGN 4.2M</Text>
+          <Text style={styles.businessMetricValue}>₦{(metrics.monthlyVolume / 1000000).toFixed(2)}M</Text>
           <Text style={styles.businessChip}>Tier {score >= 75 ? 2 : 1}</Text>
         </View>
       </View>
 
       <Text style={styles.sectionTitle}>Quick Actions</Text>
       <View style={styles.dashboardActionGrid}>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("wallet")} style={styles.dashboardActionPrimary}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("invoice")} style={styles.dashboardActionPrimary}>
           <Text style={styles.dashboardActionPrimaryText}>Send Invoice</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("groups")} style={styles.dashboardAction}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("tradecredit")} style={styles.dashboardAction}>
           <Text style={styles.dashboardActionText}>New Trade Agreement</Text>
         </Pressable>
       </View>
