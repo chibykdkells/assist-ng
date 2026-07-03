@@ -1,15 +1,22 @@
 import { StatusBar } from "expo-status-bar";
+import * as ImagePicker from "expo-image-picker";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
   FlatList,
+  Image,
   KeyboardAvoidingView,
+  Linking,
+  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
   Pressable,
   SafeAreaView,
+  StatusBar as RNStatusBar,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,6 +39,9 @@ import type {
   P2PAgreementActionResponse,
   P2PAgreementCreateResponse,
   P2PAgreementsMineListResponse,
+  TradeCreditAgreementsMineListResponse,
+  TradeCreditAgreementCreateResponse,
+  PublicTradeCreditAgreement,
   CooperativeResponse,
   CooperativesListResponse,
   CyclesListResponse,
@@ -61,6 +71,15 @@ import type {
   WalletWithdrawResponse,
   UserRole
 } from "@assist/shared";
+import {
+  MobileOverflowMenu,
+  MobileTabBar,
+  catBadgeStyle,
+  type CatTone,
+  type MobileTab,
+  type MobileTabDef
+} from "./src/navigation";
+import { WalletScreen as ExtractedWalletScreen } from "./src/screens/wallet-screen";
 
 type LoadingState =
   | "idle"
@@ -81,11 +100,10 @@ type LoadingState =
   | "withdraw"
   | "cooperative"
     | "report"
-    | "p2p";
-type AuthMode = "login" | "register" | "verify";
-type MobileTab = "home" | "trust" | "history" | "groups" | "profile" | "settings" | "support" | "lending" | "reports";
+    | "p2p"
+    | "tradecredit";
+type AuthMode = "login" | "register" | "verify" | "forgot";
 
-type MobileTabDef = { id: MobileTab; label: string; icon: string };
 type AccountRole = Extract<UserRole, "INDIVIDUAL_USER" | "GROUP_ADMIN" | "COOPERATIVE_ADMIN">;
 
 const HEADLINE_ENDINGS = ["You Lend.", "You Trade.", "You Contribute.", "Home Delivery."];
@@ -125,8 +143,68 @@ const theme = {
   onSurface: "#0b1f33",
   onSurfaceVariant: "#526578",
   outline: "#6f7f90",
-  outlineVariant: "#c8d6e5"
+  outlineVariant: "#c8d6e5",
+
+  // Semantic status tones — mirrored from apps/web/app/styles.css.
+  success: "#1f8a3f",
+  onSuccess: "#ffffff",
+  successContainer: "#d4f3dd",
+  onSuccessContainer: "#0a4a1f",
+  warning: "#d08a10",
+  onWarning: "#ffffff",
+  warningContainer: "#ffeab3",
+  onWarningContainer: "#4a3300",
+  info: "#4c3fce",
+  onInfo: "#ffffff",
+  infoContainer: "#e0dcff",
+  onInfoContainer: "#201580",
+  danger: "#c8322c",
+  dangerContainer: "#ffe1de",
+  onDangerContainer: "#7a1210",
+  neutral: "#6b7684",
+  neutralContainer: "#e5e9ee",
+  onNeutralContainer: "#2b323a",
+
+  // Brand accent orange (Claude-Code-style coral) — mirrors --brand-orange
+  // in apps/web/app/styles.css.
+  brandOrange: "#d97757",
+
+  // Category chip palette — colored badges for transaction/nav items.
+  catTransportBg: "#ffe1de",
+  catTransportFg: "#c8322c",
+  catSoftwareBg: "#d7e9ff",
+  catSoftwareFg: "#003087",
+  catFoodBg: "#ffeab3",
+  catFoodFg: "#7a4b00",
+  catOfficeBg: "#e0dcff",
+  catOfficeFg: "#4c3fce",
+  catHealthBg: "#d4f3dd",
+  catHealthFg: "#1f8a3f",
+  catUtilitiesBg: "#ffd4b3",
+  catUtilitiesFg: "#a15100"
 };
+
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function notificationTone(type: string): CatTone {
+  const t = type.toUpperCase();
+  if (t.includes("DEFAULT") || t.includes("OVERDUE") || t.includes("RECOVERY") || t.includes("FRAUD")) return "transport";
+  if (t.includes("REMIND") || t.includes("PENDING") || t.includes("DUE") || t.includes("REVIEW")) return "food";
+  if (t.includes("PAID") || t.includes("VERIFIED") || t.includes("COMPLETED") || t.includes("APPROVED")) return "health";
+  return "software";
+}
+
+function notificationIcon(tone: CatTone): string {
+  if (tone === "transport") return "!";
+  if (tone === "food") return "⚠";
+  if (tone === "health") return "✓";
+  return "i";
+}
 
 // Mirrors the `reportCategories` value export in @assist/shared — defined
 // locally because Metro cannot resolve runtime (non type-only) imports
@@ -136,25 +214,44 @@ const reportCategories: ReportCategory[] = ["FRAUD", "PAYMENT_DISPUTE", "HARASSM
 // (Ledger, Settings, Support, Account) live in the overflow drawer behind
 // the hamburger at the top-left.
 function mobileTabsForRole(role: UserRole): MobileTabDef[] {
-  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : role === "GROUP_ADMIN" ? "Sales" : "Groups";
+  if (role === "GROUP_ADMIN") {
+    // Business: swap Groups (unused for business) for Trade Credit as a primary tab.
+    return [
+      { id: "home", label: "Home", icon: "⌂", tone: "software" },
+      { id: "wallet", label: "Wallet", icon: "₦", tone: "health" },
+      { id: "trust", label: "Trust", icon: "✓", tone: "office" },
+      { id: "tradecredit", label: "Trade", icon: "▤", tone: "utilities" },
+    ];
+  }
+  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
   return [
-    { id: "home", label: "Home", icon: "⌂" },
-    { id: "trust", label: "Trust", icon: "✓" },
-    { id: "groups", label: groupsLabel, icon: "◉" },
-    { id: "profile", label: "Profile", icon: "◐" },
+    { id: "home", label: "Home", icon: "⌂", tone: "software" },
+    { id: "wallet", label: "Wallet", icon: "₦", tone: "health" },
+    { id: "trust", label: "Trust", icon: "✓", tone: "office" },
+    { id: "groups", label: groupsLabel, icon: "◉", tone: "food" },
   ];
 }
 
 function mobileOverflowFor(role: UserRole): MobileTabDef[] {
   const lendingLabel = role === "GROUP_ADMIN" ? "Trade Agreements" : "Personal Lending";
-  return [
-    { id: "profile", label: "Account", icon: "👤" },
-    { id: "lending", label: lendingLabel, icon: "↔" },
-    { id: "reports", label: "My Reports", icon: "!" },
-    { id: "history", label: "Ledger", icon: "▤" },
-    { id: "settings", label: "Settings", icon: "⚙" },
-    { id: "support", label: "Support", icon: "?" },
+  const base: MobileTabDef[] = [
+    { id: "profile", label: "Account", icon: "◐", tone: "neutral" },
+    { id: "lending", label: lendingLabel, icon: "↔", tone: "office" },
+    { id: "reports", label: "My Reports", icon: "!", tone: "transport" },
+    { id: "settings", label: "Settings", icon: "⚙", tone: "software" },
+    { id: "support", label: "Support", icon: "?", tone: "health" },
   ];
+  // Businesses can snap and send invoices to customers over WhatsApp.
+  if (role === "GROUP_ADMIN") {
+    base.splice(1, 0, { id: "invoice", label: "Track balance", icon: "💰", tone: "software" });
+  }
+  // Individuals can be on the buyer side of trade credit, so they get a
+  // drawer entry. Business has it as a primary tab; cooperatives run
+  // community lending through circles instead, so they don't see it.
+  if (role === "INDIVIDUAL_USER") {
+    base.splice(2, 0, { id: "tradecredit", label: "Trade Credit", icon: "▤", tone: "utilities" });
+  }
+  return base;
 }
 
 const accountRoleOptions: Array<{
@@ -232,6 +329,12 @@ function accountRoleLabel(role: UserRole) {
 export default function App() {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [registerStep, setRegisterStep] = useState<"type" | "form">("type");
+  const [forgotStep, setForgotStep] = useState<"request" | "reset">("request");
+  const [resetToken, setResetToken] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [groupCreateOpen, setGroupCreateOpen] = useState(false);
+  const [tradeCreditPrefill, setTradeCreditPrefill] = useState<TradeCreditPrefill | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [email, setEmail] = useState("admin@assist.local");
@@ -271,6 +374,7 @@ export default function App() {
   const [cooperativeProposals, setCooperativeProposals] = useState<CooperativeProposalsListResponse>({ proposals: [] });
   const [governanceReason, setGovernanceReason] = useState("");
   const [myP2PAgreements, setMyP2PAgreements] = useState<P2PAgreementsMineListResponse>({ agreements: [] });
+  const [myTradeCreditAgreements, setMyTradeCreditAgreements] = useState<TradeCreditAgreementsMineListResponse>({ agreements: [] });
   const [p2pBorrowerEmail, setP2pBorrowerEmail] = useState("");
   const [p2pPrincipalAmount, setP2pPrincipalAmount] = useState("10000");
   const [p2pInterestAmount, setP2pInterestAmount] = useState("1000");
@@ -327,6 +431,46 @@ export default function App() {
       await loadDashboard(nextSession.tokens.accessToken);
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to sign in.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onRequestPasswordReset() {
+    if (!email.trim()) {
+      setMessage("Enter your account email first.");
+      return;
+    }
+    setLoading("login");
+    setMessage(null);
+    try {
+      const result = await requestPasswordReset(email.trim());
+      setForgotStep("reset");
+      setMessage(result.message);
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to request a reset.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onSubmitPasswordReset() {
+    if (resetToken.trim().length < 4 || resetNewPassword.length < 8) {
+      setMessage("Enter the reset code and a new password of at least 8 characters.");
+      return;
+    }
+    setLoading("login");
+    setMessage(null);
+    try {
+      const result = await submitPasswordReset(email.trim(), resetToken.trim(), resetNewPassword);
+      setPassword(resetNewPassword);
+      setResetToken("");
+      setResetNewPassword("");
+      setForgotStep("request");
+      setAuthMode("login");
+      setMessage(result.message);
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to reset password.");
     } finally {
       setLoading("idle");
     }
@@ -782,6 +926,26 @@ export default function App() {
     }
   }
 
+  async function onProposeTradeCreditFromScreen(payload: ProposeTradeCreditPayload) {
+    if (!session) return;
+    setLoading("tradecredit");
+    setMessage(null);
+    try {
+      const created = await proposeTradeCreditAgreement(session.tokens.accessToken, {
+        ...payload,
+        dueAt: new Date(payload.dueAt).toISOString(),
+      });
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage(
+        created.agreement.whatsappInviteSentAt
+          ? "Trade credit agreement proposed and a WhatsApp invite was sent to the buyer."
+          : "Trade credit agreement proposed. Awaiting the buyer's response."
+      );
+    } finally {
+      setLoading("idle");
+    }
+  }
+
   async function onRespondToP2PAgreement(agreementId: string, status: "ACCEPTED" | "DECLINED") {
     if (!session) {
       return;
@@ -1045,7 +1209,8 @@ export default function App() {
       nextCooperatives,
       nextMyCooperativeInvitations,
       nextMyReports,
-      nextMyP2PAgreements
+      nextMyP2PAgreements,
+      nextMyTradeCreditAgreements
     ] = await Promise.all([
       listGroups(accessToken),
       getMyAssistScore(accessToken),
@@ -1057,12 +1222,14 @@ export default function App() {
       listCooperatives(accessToken),
       listMyCooperativeInvitations(accessToken),
       listMyReports(accessToken),
-      listMyP2PAgreements(accessToken)
+      listMyP2PAgreements(accessToken),
+      listMyTradeCreditAgreements(accessToken).catch(() => ({ agreements: [] as PublicTradeCreditAgreement[] }))
     ]);
     setCooperatives(nextCooperatives);
     setMyCooperativeInvitations(nextMyCooperativeInvitations);
     setMyReports(nextMyReports);
     setMyP2PAgreements(nextMyP2PAgreements);
+    setMyTradeCreditAgreements(nextMyTradeCreditAgreements);
     if (nextCooperatives.cooperatives[0]) {
       setSelectedCooperative(await getCooperativeDetail(accessToken, nextCooperatives.cooperatives[0].id));
     }
@@ -1211,14 +1378,14 @@ export default function App() {
           {session ? (
             <>
               <View style={styles.greetingRow}>
-                <Text style={styles.greetingHello}>Welcome back,</Text>
-                <Text style={styles.greetingName}>{session.user.firstName} {session.user.lastName}</Text>
+                <Text style={styles.greetingHello}>{greetingForNow()},</Text>
+                <Text style={styles.greetingName}>{session.user.firstName || session.user.lastName || "there"}</Text>
               </View>
               <View style={styles.toolbar}>
                 <Pressable
                   accessibilityLabel="Open menu"
                   accessibilityRole="button"
-                  onPress={() => setMobileMenuOpen((open) => !open)}
+                  onPress={() => { setMobileMenuOpen((open) => !open); setNotificationsOpen(false); }}
                   style={styles.mobileHamburger}
                 >
                   <Text style={styles.mobileHamburgerIcon}>{mobileMenuOpen ? "✕" : "≡"}</Text>
@@ -1228,30 +1395,81 @@ export default function App() {
                   <Text style={styles.toolbarAccountType}>{session.user.email}</Text>
                 </View>
                 <Pressable
+                  accessibilityLabel={`Notifications, ${notifications.unreadCount} unread`}
                   accessibilityRole="button"
-                  onPress={onSignOut}
-                  style={styles.secondaryButton}
+                  onPress={() => { setNotificationsOpen((open) => !open); setMobileMenuOpen(false); }}
+                  style={styles.notifBell}
                 >
-                  <Text style={styles.secondaryButtonText}>Sign out</Text>
+                  <Text style={styles.notifBellIcon}>{notificationsOpen ? "✕" : "🔔"}</Text>
+                  {notifications.unreadCount > 0 && !notificationsOpen ? (
+                    <View style={styles.notifBellBadge}>
+                      <Text style={styles.notifBellBadgeText}>
+                        {notifications.unreadCount > 9 ? "9+" : String(notifications.unreadCount)}
+                      </Text>
+                    </View>
+                  ) : null}
                 </Pressable>
               </View>
-              {mobileMenuOpen ? (
-                <View style={styles.mobileOverflowMenu}>
-                  <Text style={styles.mobileOverflowTitle}>More</Text>
-                  {overflowMobileTabs.map((tab) => (
-                    <Pressable
-                      accessibilityRole="button"
-                      key={tab.label}
-                      onPress={() => { onSelectMobileTab(tab.id); setMobileMenuOpen(false); }}
-                      style={[styles.mobileOverflowItem, mobileTab === tab.id && styles.mobileOverflowItemActive]}
-                    >
-                      <Text style={styles.mobileOverflowIcon}>{tab.icon}</Text>
-                      <Text style={[styles.mobileOverflowText, mobileTab === tab.id && styles.mobileTabTextActive]}>
-                        {tab.label}
-                      </Text>
-                    </Pressable>
-                  ))}
+
+              {notificationsOpen ? (
+                <View style={styles.notifPanel}>
+                  <View style={styles.notifPanelHead}>
+                    <Text style={styles.notifPanelTitle}>Notifications</Text>
+                    {notifications.unreadCount > 0 ? (
+                      <View style={styles.notifUnreadPill}>
+                        <Text style={styles.notifUnreadPillText}>{notifications.unreadCount} unread</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {notifications.notifications.length === 0 ? (
+                    <View style={styles.notifEmpty}>
+                      <Text style={styles.notifEmptyIcon}>🔕</Text>
+                      <Text style={styles.notifEmptyTitle}>You're all caught up</Text>
+                      <Text style={styles.notifEmptyBody}>New notifications will appear here.</Text>
+                    </View>
+                  ) : (
+                    notifications.notifications.slice(0, 8).map((notification) => {
+                      const tone = notificationTone(notification.type);
+                      const badge = catBadgeStyle(tone);
+                      const isUnread = !notification.readAt;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          key={notification.id}
+                          onPress={() => {
+                            if (isUnread) onMarkNotificationRead(notification.id);
+                          }}
+                          style={[styles.notifRow, isUnread && styles.notifRowUnread]}
+                        >
+                          <View style={[styles.catBadge, { backgroundColor: badge.backgroundColor }]}>
+                            <Text style={{ color: badge.color, fontSize: 14, fontWeight: "800" }}>
+                              {notificationIcon(tone)}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.notifRowTitle}>{notification.title || notification.type}</Text>
+                            {notification.body ? (
+                              <Text style={styles.notifRowBody} numberOfLines={2}>
+                                {notification.body}
+                              </Text>
+                            ) : null}
+                            <Text style={styles.notifRowTime}>
+                              {new Date(notification.createdAt).toLocaleString()}
+                            </Text>
+                          </View>
+                          {isUnread ? <View style={styles.notifRowDot} /> : null}
+                        </Pressable>
+                      );
+                    })
+                  )}
                 </View>
+              ) : null}
+              {mobileMenuOpen ? (
+                <MobileOverflowMenu
+                  activeTab={mobileTab}
+                  onSelectTab={onSelectMobileTab}
+                  tabs={overflowMobileTabs}
+                />
               ) : null}
 
               {mobileTab === "profile" ? (
@@ -1323,21 +1541,56 @@ export default function App() {
                   </Text>
                 </View>
               </View>
-              <CreateGroupCard
-                adminFeeAmount={newAdminFeeAmount}
-                adminFeeEnabled={newAdminFeeEnabled}
-                contributionAmount={newContributionAmount}
-                disabled={loading !== "idle"}
-                groupName={newGroupName}
-                isSubmitting={loading === "createGroup"}
-                memberCap={newMemberCap}
-                onCreate={onCreateMobileGroup}
-                setAdminFeeAmount={setNewAdminFeeAmount}
-                setAdminFeeEnabled={setNewAdminFeeEnabled}
-                setContributionAmount={setNewContributionAmount}
-                setGroupName={setNewGroupName}
-                setMemberCap={setNewMemberCap}
-              />
+
+              {!groupCreateOpen ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setGroupCreateOpen(true)}
+                  style={styles.groupsCreateHero}
+                >
+                  <View style={styles.groupsCreateHeroDeco}>
+                    <Text style={styles.groupsCreateHeroDecoText}>◉</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.groupsCreateHeroEyebrow}>FOR YOUR CIRCLE</Text>
+                    <Text style={styles.groupsCreateHeroTitle}>Start a contribution group</Text>
+                    <Text style={styles.groupsCreateHeroBody}>
+                      Set the amount, frequency, and members. ASSIST handles schedule and payouts.
+                    </Text>
+                    <View style={styles.groupsCreateHeroCta}>
+                      <Text style={styles.groupsCreateHeroCtaText}>Create a group</Text>
+                    </View>
+                  </View>
+                </Pressable>
+              ) : (
+                <View>
+                  <View style={styles.groupsCreateOpenHead}>
+                    <Text style={styles.mobileIntroTitle}>New group</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setGroupCreateOpen(false)}
+                      style={styles.walletActionClose}
+                    >
+                      <Text style={styles.walletActionCloseText}>✕</Text>
+                    </Pressable>
+                  </View>
+                  <CreateGroupCard
+                    adminFeeAmount={newAdminFeeAmount}
+                    adminFeeEnabled={newAdminFeeEnabled}
+                    contributionAmount={newContributionAmount}
+                    disabled={loading !== "idle"}
+                    groupName={newGroupName}
+                    isSubmitting={loading === "createGroup"}
+                    memberCap={newMemberCap}
+                    onCreate={onCreateMobileGroup}
+                    setAdminFeeAmount={setNewAdminFeeAmount}
+                    setAdminFeeEnabled={setNewAdminFeeEnabled}
+                    setContributionAmount={setNewContributionAmount}
+                    setGroupName={setNewGroupName}
+                    setMemberCap={setNewMemberCap}
+                  />
+                </View>
+              )}
 
               <GroupsCard
                 disabled={loading !== "idle"}
@@ -1392,11 +1645,6 @@ export default function App() {
 
               {mobileTab === "trust" ? (
                 <>
-              {session.user.role === "GROUP_ADMIN" ? (
-                <BusinessVerificationWorkflow score={assistScore?.score.score ?? 33} />
-              ) : session.user.role === "COOPERATIVE_ADMIN" ? (
-                <CooperativeVerificationWorkflow />
-              ) : null}
               <ScoreCard score={assistScore} />
               <TrustExplainerAccordion />
                 </>
@@ -1445,26 +1693,195 @@ export default function App() {
                 />
               ) : null}
 
-              {mobileTab === "history" ? (
-                <PaymentReceiptDetail />
+              {mobileTab === "invoice" ? (
+                <InvoiceScreen
+                  businessName={`${session.user.firstName} ${session.user.lastName}`.trim()}
+                  onSetupTradeCredit={(payload) => {
+                    setTradeCreditPrefill({ ...payload, nonce: Date.now() });
+                    onSelectMobileTab("tradecredit");
+                  }}
+                />
+              ) : null}
+
+              {mobileTab === "tradecredit" ? (
+                <TradeCreditScreen
+                  agreements={myTradeCreditAgreements.agreements}
+                  currentUserId={session.user.id}
+                  isProposing={loading === "tradecredit"}
+                  onPropose={onProposeTradeCreditFromScreen}
+                  prefill={tradeCreditPrefill}
+                />
+              ) : null}
+
+              {mobileTab === "wallet" ? (
+                <ExtractedWalletScreen
+                  balance={wallet?.wallet?.balance ?? 0}
+                  depositAmount={depositAmount}
+                  hasWallet={Boolean(wallet?.wallet)}
+                  isCreating={loading === "wallet"}
+                  isDepositing={loading === "deposit"}
+                  isWithdrawing={loading === "withdraw"}
+                  onCreateWallet={onCreateWallet}
+                  onDeposit={onDeposit}
+                  onWithdraw={onWithdraw}
+                  setDepositAmount={setDepositAmount}
+                  setWithdrawAmount={setWithdrawAmount}
+                  transactions={walletTransactions.transactions}
+                  withdrawAmount={withdrawAmount}
+                />
               ) : null}
 
               {mobileTab === "settings" ? (
-                <View style={styles.mobileOverflowMenu}>
-                  <Text style={styles.mobileOverflowTitle}>Settings</Text>
-                  <Text style={styles.body}>Notification preferences, security, and account settings will live here.</Text>
+                <View>
+                  <View style={styles.card}>
+                    <Text style={styles.cardKicker}>Account</Text>
+                    <Text style={styles.cardTitle}>
+                      {session.user.firstName} {session.user.lastName}
+                    </Text>
+                    <View style={styles.settingsMetaRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingsMetaLabel}>EMAIL</Text>
+                        <Text style={styles.settingsMetaValue}>{session.user.email}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.settingsMetaRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingsMetaLabel}>PHONE</Text>
+                        <Text style={styles.settingsMetaValue}>{session.user.phone}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingsMetaLabel}>VERIFICATION</Text>
+                        <Text style={styles.settingsMetaValue}>{session.user.verificationLevel}</Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.card}>
+                    <Text style={styles.cardKicker}>Notifications</Text>
+                    <Text style={styles.cardTitle}>Delivery channels</Text>
+                    <Text style={styles.body}>Choose how ASSIST reaches you for reminders, payouts, and alerts.</Text>
+                    {notificationPreference ? (
+                      (
+                        [
+                          ["inAppEnabled", "In-app", "Alerts inside this app", "software"],
+                          ["emailEnabled", "Email", "Sent to your registered email", "office"],
+                          ["smsEnabled", "SMS", "Text messages to your phone", "health"],
+                          ["pushEnabled", "Push", "Device push notifications", "food"],
+                        ] as const
+                      ).map(([key, label, hint, tone]) => {
+                        const enabled = notificationPreference[key];
+                        const badge = catBadgeStyle(tone);
+                        return (
+                          <Pressable
+                            accessibilityRole="switch"
+                            accessibilityState={{ checked: enabled }}
+                            disabled={loading === "preference"}
+                            key={key}
+                            onPress={() => onToggleNotificationPreference(key)}
+                            style={styles.settingsToggleRow}
+                          >
+                            <View style={[styles.catBadge, { backgroundColor: badge.backgroundColor }]}>
+                              <Text style={{ color: badge.color, fontSize: 14, fontWeight: "800" }}>
+                                {label.charAt(0)}
+                              </Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.settingsToggleLabel}>{label}</Text>
+                              <Text style={styles.settingsToggleHint}>{hint}</Text>
+                            </View>
+                            <View style={[styles.settingsSwitch, enabled && styles.settingsSwitchOn]}>
+                              <View style={[styles.settingsSwitchThumb, enabled && styles.settingsSwitchThumbOn]} />
+                            </View>
+                          </Pressable>
+                        );
+                      })
+                    ) : (
+                      <Text style={styles.emptyText}>Preferences are loading…</Text>
+                    )}
+                  </View>
+
+                  <View style={styles.card}>
+                    <Text style={styles.cardKicker}>Manage</Text>
+                    {(
+                      [
+                        ["🔒", "Change password", "Update your sign-in password"],
+                        ["👤", "Edit profile", "Name, phone, and contact details"],
+                        ["✓", "Verification", "Advance your KYC trust tier"],
+                        ["🏦", "Linked bank accounts", "For wallet funding and payouts"],
+                        ["🛡", "Privacy & data", "We never store your NIN or BVN"],
+                      ] as const
+                    ).map(([icon, label, hint]) => (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={label}
+                        onPress={() => setMessage(`${label} is coming soon.`)}
+                        style={styles.settingsLinkRow}
+                      >
+                        <Text style={styles.settingsLinkIcon}>{icon}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.settingsToggleLabel}>{label}</Text>
+                          <Text style={styles.settingsToggleHint}>{hint}</Text>
+                        </View>
+                        <Text style={styles.settingsLinkChevron}>›</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.settingsSignOut}>
+                    <Text style={styles.settingsSignOutText}>Sign out</Text>
+                  </Pressable>
                 </View>
               ) : null}
 
               {mobileTab === "support" ? (
-                <View style={styles.mobileOverflowMenu}>
-                  <Text style={styles.mobileOverflowTitle}>Support</Text>
-                  <Text style={styles.body}>Help articles and contact channels will live here.</Text>
+                <View style={styles.card}>
+                  <Text style={styles.cardKicker}>Support</Text>
+                  <Text style={styles.cardTitle}>We're here to help</Text>
+                  <Pressable accessibilityRole="button" onPress={() => onSelectMobileTab("reports")} style={styles.supportReportLink}>
+                    <Text style={styles.supportReportLinkText}>Have a dispute? File a report ›</Text>
+                  </Pressable>
+                  <StatusRow label="Email" value="support@assist.ng" />
+                  <StatusRow label="WhatsApp" value="+234 800 ASSIST" />
+                  <StatusRow label="Hours" value="Mon–Sat, 8am–8pm WAT" />
                 </View>
               ) : null}
 
               {mobileTab === "home" ? (
                 <>
+              {(() => {
+                const hasWallet = Boolean(wallet?.wallet);
+                const trustScore = assistScore?.score.score ?? null;
+                if (!hasWallet) {
+                  return (
+                    <AlertBanner
+                      body="Your wallet powers contributions, lending repayments, and payouts. It takes a minute."
+                      title="Complete your wallet setup"
+                      tone="info"
+                    />
+                  );
+                }
+                if (trustScore !== null && trustScore < 40) {
+                  return (
+                    <AlertBanner
+                      actionLabel="View steps"
+                      body="Complete the next verification level and make contributions on time to raise it."
+                      onAction={() => setMobileTab("trust")}
+                      title="Your Trust Score is below 40"
+                      tone="warning"
+                    />
+                  );
+                }
+                if (trustScore !== null && trustScore >= 70) {
+                  return (
+                    <AlertBanner
+                      body={`Your ATS is ${trustScore} / 100. Keep contributions on time to stay above 70.`}
+                      title="You're building strong trust"
+                      tone="success"
+                    />
+                  );
+                }
+                return null;
+              })()}
               <WalletHeroCard
                 accountType={session.user.role === "GROUP_ADMIN" ? "BUSINESS" : "INDIVIDUAL"}
                 balance={wallet?.wallet?.balance ?? 0}
@@ -1585,9 +2002,6 @@ export default function App() {
                 <>
                   <Text style={styles.eyebrow}>WELCOME BACK</Text>
                   <Text style={styles.cardTitle}>Sign in to ASSIST</Text>
-                  <Text style={styles.body}>
-                    Access your ATS score, wallet, trust profile, groups, and verification history.
-                  </Text>
                   <Field
                     autoCapitalize="none"
                     keyboardType="email-address"
@@ -1615,12 +2029,86 @@ export default function App() {
                       <Text style={styles.primaryButtonText}>Sign in</Text>
                     )}
                   </Pressable>
-                  <Pressable accessibilityRole="button" style={styles.authFooterLink}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => { setAuthMode("forgot"); setForgotStep("request"); }}
+                    style={styles.authFooterLink}
+                  >
                     <Text style={styles.authFooterTextStrong}>Forgot password?</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" onPress={() => { setAuthMode("register"); setRegisterStep("type"); }} style={styles.authFooterLink}>
                     <Text style={styles.authFooterText}>
                       New to ASSIST? <Text style={styles.authFooterTextStrong}>Create an account</Text>
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+
+              {authMode === "forgot" ? (
+                <>
+                  <Text style={styles.cardTitle}>
+                    {forgotStep === "request" ? "Reset your password" : "Enter your reset code"}
+                  </Text>
+                  <Text style={styles.body}>
+                    {forgotStep === "request"
+                      ? "Enter your account email and we'll send you a reset code."
+                      : `If an account exists for ${email.trim()}, a reset code is on its way. In this environment any 4+ character code is accepted.`}
+                  </Text>
+                  {forgotStep === "request" ? (
+                    <>
+                      <Field
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        label="Email"
+                        onChangeText={setEmail}
+                        value={email}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={loading !== "idle"}
+                        onPress={onRequestPasswordReset}
+                        style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                      >
+                        {loading === "login" ? (
+                          <ActivityIndicator color="#ffffff" />
+                        ) : (
+                          <Text style={styles.primaryButtonText}>Send reset code</Text>
+                        )}
+                      </Pressable>
+                    </>
+                  ) : (
+                    <>
+                      <Field label="Reset code" onChangeText={setResetToken} value={resetToken} />
+                      <Field
+                        label="New password (at least 8 characters)"
+                        onChangeText={setResetNewPassword}
+                        secureTextEntry
+                        value={resetNewPassword}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={loading !== "idle"}
+                        onPress={onSubmitPasswordReset}
+                        style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                      >
+                        {loading === "login" ? (
+                          <ActivityIndicator color="#ffffff" />
+                        ) : (
+                          <Text style={styles.primaryButtonText}>Reset password</Text>
+                        )}
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setForgotStep("request")}
+                        style={styles.authFooterLink}
+                      >
+                        <Text style={styles.authFooterText}>Use a different email</Text>
+                      </Pressable>
+                    </>
+                  )}
+                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLink}>
+                    <Text style={styles.authFooterText}>
+                      Remembered it? <Text style={styles.authFooterTextStrong}>Back to sign in</Text>
                     </Text>
                   </Pressable>
                 </>
@@ -1766,22 +2254,7 @@ export default function App() {
         </ScrollView>
       </KeyboardAvoidingView>
       {session ? (
-        <View style={styles.mobileTabBar}>
-          {primaryMobileTabs.map((tab) => {
-            const active = mobileTab === tab.id;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                key={tab.id}
-                onPress={() => onSelectMobileTab(tab.id)}
-                style={styles.mobileTabButton}
-              >
-                <Text style={[styles.mobileTabIcon, active && styles.mobileTabTextActive]}>{tab.icon}</Text>
-                <Text style={[styles.mobileTabText, active && styles.mobileTabTextActive]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <MobileTabBar activeTab={mobileTab} onSelectTab={onSelectMobileTab} tabs={primaryMobileTabs} />
       ) : null}
       <StatusBar style="dark" />
     </SafeAreaView>
@@ -1886,6 +2359,73 @@ function AuthModeButton({
   );
 }
 
+function AlertBanner({
+  tone = "warning",
+  title,
+  body,
+  actionLabel,
+  onAction,
+  icon,
+}: {
+  tone?: "warning" | "danger" | "success" | "info";
+  title: string;
+  body: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  icon?: string;
+}) {
+  const palette = {
+    warning: {
+      bg: theme.warningContainer,
+      accent: theme.warning,
+      onContainer: theme.onWarningContainer,
+      onAccent: theme.onWarning,
+      icon: icon ?? "⚠",
+    },
+    danger: {
+      bg: theme.dangerContainer,
+      accent: theme.danger,
+      onContainer: theme.onDangerContainer,
+      onAccent: theme.onPrimary,
+      icon: icon ?? "!",
+    },
+    success: {
+      bg: theme.successContainer,
+      accent: theme.success,
+      onContainer: theme.onSuccessContainer,
+      onAccent: theme.onSuccess,
+      icon: icon ?? "✓",
+    },
+    info: {
+      bg: theme.infoContainer,
+      accent: theme.info,
+      onContainer: theme.onInfoContainer,
+      onAccent: theme.onInfo,
+      icon: icon ?? "i",
+    },
+  }[tone];
+  return (
+    <View style={[styles.alertBanner, { backgroundColor: palette.bg, borderLeftColor: palette.accent }]}>
+      <View style={styles.alertBannerIcon}>
+        <Text style={{ color: palette.accent, fontSize: 14, fontWeight: "800" }}>{palette.icon}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.alertBannerTitle, { color: palette.onContainer }]}>{title}</Text>
+        <Text style={[styles.alertBannerBody, { color: palette.onContainer }]}>{body}</Text>
+      </View>
+      {actionLabel && onAction ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={[styles.alertBannerAction, { backgroundColor: palette.accent }]}
+        >
+          <Text style={{ color: palette.onAccent, fontSize: 12, fontWeight: "800" }}>{actionLabel}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 function WalletHeroCard({
   accountType,
   balance,
@@ -1920,19 +2460,1004 @@ function WalletHeroCard({
       <Text style={styles.walletHeroEyebrow}>WALLET BALANCE</Text>
       <Text style={styles.walletHeroAmount}>₦{balance.toLocaleString()}</Text>
       <View style={styles.walletHeroActions}>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("history")} style={styles.walletHeroPrimaryAction}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("wallet")} style={styles.walletHeroPrimaryAction}>
           <Text style={styles.walletHeroPrimaryActionText}>Fund wallet</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("history")} style={styles.walletHeroGhostAction}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("wallet")} style={styles.walletHeroGhostAction}>
           <Text style={styles.walletHeroGhostActionText}>Withdraw</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("history")} style={styles.walletHeroGhostAction}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("wallet")} style={styles.walletHeroGhostAction}>
           <Text style={styles.walletHeroGhostActionText}>History</Text>
         </Pressable>
       </View>
       <Text style={styles.walletHeroFootnote}>
         {accountType === "BUSINESS" ? "Trade settlements and payouts" : "Fund contributions, lending, and payouts"}
       </Text>
+    </View>
+  );
+}
+
+type InvoiceItem = { id: string; description: string; amount: string };
+type InvoiceDocType = "INVOICE" | "RECEIPT";
+type TradeCreditPrefill = { nonce: number; buyerPhone: string; creditAmount: string; goodsDescription: string };
+
+function invoiceWhatsAppNumber(raw: string): string {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (digits.startsWith("234")) return digits;
+  if (digits.startsWith("0")) return `234${digits.slice(1)}`;
+  if (digits.length === 10) return `234${digits}`;
+  return digits;
+}
+
+function newInvoiceItem(description = "", amount = ""): InvoiceItem {
+  return { id: Math.random().toString(36).slice(2), description, amount };
+}
+
+function buildInvoiceHtml(params: {
+  docType: InvoiceDocType;
+  businessName: string;
+  customerName: string;
+  customerPhone: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  items: InvoiceItem[];
+  total: number;
+  paid: number;
+  outstanding: number;
+  note: string;
+}): string {
+  const {
+    docType, businessName, customerName, customerPhone, invoiceNumber, invoiceDate,
+    items, total, paid, outstanding, note,
+  } = params;
+  const isReceipt = docType === "RECEIPT";
+  const rows = items
+    .filter((i) => i.description || i.amount)
+    .map(
+      (i) =>
+        `<tr><td>${(i.description || "Item").replace(/</g, "&lt;")}</td><td class="amt">NGN ${(Number(i.amount) || 0).toLocaleString()}</td></tr>`
+    )
+    .join("");
+  const paidRow = paid > 0
+    ? `<tr class="sub"><td>Amount paid</td><td class="amt">NGN ${paid.toLocaleString()}</td></tr>`
+    : "";
+  const balanceRow = outstanding > 0
+    ? `<tr class="bal"><td>${isReceipt ? "Balance due" : "Total due"}</td><td class="amt">NGN ${outstanding.toLocaleString()}</td></tr>`
+    : "";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
+  <style>
+    * { font-family: -apple-system, Roboto, Helvetica, sans-serif; color: #0b1f33; }
+    body { padding: 32px; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
+    .brand { font-size: 22px; font-weight: 800; }
+    .sub { color: #526578; font-size: 12px; }
+    .badge { background: #003087; color: #fff; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 900; letter-spacing: 1px; }
+    .meta { display: flex; justify-content: space-between; border-top: 1px solid #c8d6e5; border-bottom: 1px solid #c8d6e5; padding: 14px 0; margin-bottom: 18px; }
+    .lbl { color: #526578; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 4px; }
+    .val { font-size: 15px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 9px 0; font-size: 14px; border-bottom: 1px solid #eef2f7; }
+    .amt { text-align: right; font-weight: 700; }
+    tr.sub td { color: #526578; border-bottom: none; }
+    tr.bal td { font-size: 20px; font-weight: 800; border-top: 2px solid #0b1f33; border-bottom: none; padding-top: 14px; }
+    .note { margin-top: 20px; color: #526578; font-style: italic; font-size: 13px; }
+    .foot { margin-top: 28px; color: #8794a3; font-size: 11px; text-align: center; }
+  </style></head><body>
+    <div class="head">
+      <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}</div><div class="sub">Powered by ASSIST NG</div></div>
+      <div class="badge">${isReceipt ? "RECEIPT" : "INVOICE"}</div>
+    </div>
+    <div class="meta">
+      <div><div class="lbl">${isReceipt ? "Received from" : "Billed to"}</div><div class="val">${(customerName || "Customer").replace(/</g, "&lt;")}</div><div class="sub">${customerPhone || ""}</div></div>
+      <div style="text-align:right"><div class="lbl">${isReceipt ? "Receipt no" : "Invoice no"}</div><div class="val">${(invoiceNumber || "—").replace(/</g, "&lt;")}</div><div class="sub">${invoiceDate}</div></div>
+    </div>
+    <table>
+      ${rows}
+      <tr class="sub"><td>Subtotal</td><td class="amt">NGN ${total.toLocaleString()}</td></tr>
+      ${paidRow}
+      ${balanceRow || `<tr class="bal"><td>Total</td><td class="amt">NGN ${total.toLocaleString()}</td></tr>`}
+    </table>
+    ${note ? `<div class="note">${note.replace(/</g, "&lt;")}</div>` : ""}
+    <div class="foot">Generated with ASSIST NG · assist.ng</div>
+  </body></html>`;
+}
+
+type SavedCustomer = { id: string; name: string; phone: string };
+
+function InvoiceScreen({
+  businessName: initialBusinessName,
+  onSetupTradeCredit,
+}: {
+  businessName: string;
+  onSetupTradeCredit: (payload: { buyerPhone: string; creditAmount: string; goodsDescription: string }) => void;
+}) {
+  const [mode, setMode] = useState<"list" | "new" | "edit">("list");
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [savedCustomers, setSavedCustomers] = useState<SavedCustomer[]>([]);
+
+  // Current form state
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [amountOwed, setAmountOwed] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const waNumber = invoiceWhatsAppNumber(customerPhone);
+  const canConfirm = customerName.trim() && waNumber.length >= 11 && Number(amountOwed) > 0;
+
+  // After photo, just show the form — no fake detection
+  function onPhotoCapture() {
+    setMode("edit");
+    setFeedback(null);
+  }
+
+  async function captureFromCamera() {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      setFeedback("Camera permission is needed to snap an invoice.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.6 });
+    if (!result.canceled && result.assets[0]) {
+      setImageUri(result.assets[0].uri);
+      onPhotoCapture();
+    }
+  }
+
+  async function pickFromGallery() {
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.6 });
+    if (!result.canceled && result.assets[0]) {
+      setImageUri(result.assets[0].uri);
+      onPhotoCapture();
+    }
+  }
+
+  function saveCustomer() {
+    if (!customerName.trim() || !waNumber) return;
+    const newCustomer: SavedCustomer = {
+      id: `${Date.now()}`,
+      name: customerName.trim(),
+      phone: customerPhone,
+    };
+    setSavedCustomers((c) => {
+      // Avoid duplicates by phone
+      const filtered = c.filter((cust) => cust.phone !== customerPhone);
+      return [newCustomer, ...filtered];
+    });
+  }
+
+  function selectCustomer(customer: SavedCustomer) {
+    setCustomerName(customer.name);
+    setCustomerPhone(customer.phone);
+    setMode("edit");
+  }
+
+  function confirmAndCreateCredit() {
+    if (!canConfirm) return;
+    saveCustomer();
+    const amount = Number(amountOwed);
+    onSetupTradeCredit({
+      buyerPhone: customerPhone,
+      creditAmount: String(amount),
+      goodsDescription: `Amount owed by ${customerName}`,
+    });
+    // Reset form
+    setCustomerName("");
+    setCustomerPhone("");
+    setAmountOwed("");
+    setImageUri(null);
+    setMode("list");
+  }
+
+  function sendWhatsAppReminder() {
+    if (!canConfirm) return;
+    saveCustomer();
+    const amount = Number(amountOwed);
+    const msg = `Hello ${customerName}, you owe NGN ${amount.toLocaleString()} for goods purchased. Please arrange payment.`;
+    const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
+    Linking.openURL(url);
+  }
+
+  return (
+    <View>
+      <View style={styles.mobileIntroBanner}>
+        <View style={styles.mobileIntroIcon}><Text style={styles.mobileIntroIconText}>💰</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.mobileIntroTitle}>Record customer balance</Text>
+          <Text style={styles.mobileIntroBody}>
+            Track who owes you money. Snap a photo, confirm details, and set up a payment plan.
+          </Text>
+        </View>
+      </View>
+
+      {/* List mode: saved customers + new button */}
+      {mode === "list" ? (
+        <View>
+          {savedCustomers.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.cardKicker}>Quick select</Text>
+              <Text style={styles.cardTitle}>Saved customers</Text>
+              {savedCustomers.map((cust) => (
+                <Pressable
+                  key={cust.id}
+                  onPress={() => selectCustomer(cust)}
+                  style={styles.invoiceCustomerRow}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.invoiceCustomerName}>{cust.name}</Text>
+                    <Text style={styles.invoiceCustomerPhone}>{cust.phone}</Text>
+                  </View>
+                  <Text style={styles.invoiceCustomerArrow}>→</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          <Pressable
+            onPress={() => {
+              setMode("new");
+              setCustomerName("");
+              setCustomerPhone("");
+              setAmountOwed("");
+              setImageUri(null);
+              setFeedback(null);
+            }}
+            style={styles.invoiceNewButton}
+          >
+            <Text style={styles.invoiceNewButtonText}>+ Add new customer</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Edit mode: photo + form */}
+      {mode === "new" || mode === "edit" ? (
+        <View>
+          {/* Photo capture section */}
+          {imageUri ? (
+            <View style={styles.invoiceCapturePreview}>
+              <Image source={{ uri: imageUri }} style={styles.invoiceCaptureImage} />
+              <View style={styles.invoiceCaptureActions}>
+                <Pressable accessibilityRole="button" onPress={captureFromCamera} style={styles.invoiceCaptureAction}>
+                  <Text style={styles.invoiceCaptureActionText}>Retake photo</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={pickFromGallery} style={styles.invoiceCaptureAction}>
+                  <Text style={styles.invoiceCaptureActionText}>Choose different</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.invoiceScanCard}>
+              <Text style={styles.invoiceScanIcon}>📷</Text>
+              <Text style={styles.invoiceScanTitle}>Snap the receipt or invoice</Text>
+              <Text style={styles.invoiceScanHint}>Optional — helps you remember what was purchased.</Text>
+              <View style={styles.invoiceCaptureActions}>
+                <Pressable accessibilityRole="button" onPress={captureFromCamera} style={styles.invoiceScanPrimary}>
+                  <Text style={styles.invoiceScanPrimaryText}>📷  Take photo</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={pickFromGallery} style={styles.invoiceScanSecondary}>
+                  <Text style={styles.invoiceScanSecondaryText}>Upload</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {/* Simple form: customer + amount */}
+          <View style={styles.card}>
+            <Text style={styles.cardKicker}>Customer details</Text>
+            <Field label="Customer name" onChangeText={setCustomerName} value={customerName} />
+            <Field
+              keyboardType="phone-pad"
+              label="WhatsApp number"
+              onChangeText={setCustomerPhone}
+              placeholder="+2348012345678"
+              value={customerPhone}
+            />
+            <Field
+              keyboardType="default"
+              label="Amount they owe (NGN)"
+              onChangeText={setAmountOwed}
+              placeholder="0"
+              value={amountOwed}
+            />
+
+            {feedback ? <AlertBanner title="Error" body={feedback} tone="danger" /> : null}
+
+            <View style={styles.invoiceActionRow}>
+              <Pressable
+                disabled={!canConfirm || busy}
+                onPress={confirmAndCreateCredit}
+                style={[styles.invoiceActionButton, !canConfirm && styles.buttonDisabled]}
+              >
+                <Text style={styles.invoiceActionButtonText}>💳 Set payment plan</Text>
+              </Pressable>
+              <Pressable
+                disabled={!canConfirm}
+                onPress={sendWhatsAppReminder}
+                style={[styles.invoiceActionSecondary, !canConfirm && styles.buttonDisabled]}
+              >
+                <Text style={[styles.invoiceActionSecondaryText, !canConfirm && { opacity: 0.5 }]}>
+                  📱 Send reminder
+                </Text>
+              </Pressable>
+            </View>
+
+            <Pressable onPress={() => setMode("list")} style={{ marginTop: 12 }}>
+              <Text style={styles.invoiceCancelLink}>← Back to list</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function TradeCreditScreen({
+  agreements,
+  currentUserId,
+  onPropose,
+  isProposing,
+  prefill,
+}: {
+  agreements: TradeCreditAgreementsMineListResponse["agreements"];
+  currentUserId: string;
+  onPropose: (payload: ProposeTradeCreditPayload) => Promise<void>;
+  isProposing: boolean;
+  prefill?: TradeCreditPrefill | null;
+}) {
+  type Filter = "all" | "active" | "supplying" | "buying" | "completed";
+  const [filter, setFilter] = useState<Filter>("all");
+  const [proposeOpen, setProposeOpen] = useState(false);
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [goodsDescription, setGoodsDescription] = useState("");
+  const [creditAmount, setCreditAmount] = useState("50000");
+  const [dueAt, setDueAt] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [agreementExecuted, setAgreementExecuted] = useState(false);
+
+  // When the invoice flow detects a partial payment, it hands off the customer
+  // and outstanding balance here — open the propose form pre-filled.
+  useEffect(() => {
+    if (!prefill) return;
+    setGoodsDescription(prefill.goodsDescription);
+    setCreditAmount(prefill.creditAmount);
+    setBuyerPhone(prefill.buyerPhone);
+    setWhatsappOptIn(Boolean(prefill.buyerPhone));
+    setProposeOpen(true);
+  }, [prefill?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function onSubmitPropose() {
+    setFormError(null);
+    const amount = Number(creditAmount);
+    if (!buyerEmail.trim() || !goodsDescription.trim() || !dueAt.trim() || !Number.isFinite(amount) || amount < 1000) {
+      setFormError("Buyer email, goods description, due date and an amount of at least NGN 1,000 are required.");
+      return;
+    }
+    try {
+      await onPropose({
+        buyerEmail: buyerEmail.trim(),
+        goodsDescription: goodsDescription.trim(),
+        creditAmount: amount,
+        dueAt: dueAt.trim(),
+        buyerPhone: buyerPhone.trim() || undefined,
+        buyerWhatsappOptIn: buyerPhone.trim() ? whatsappOptIn : undefined,
+      });
+      setProposeOpen(false);
+      setBuyerEmail("");
+      setGoodsDescription("");
+      setDueAt("");
+      setBuyerPhone("");
+      setWhatsappOptIn(false);
+      setAgreementExecuted(true);
+    } catch (caught) {
+      setFormError(caught instanceof Error ? caught.message : "Failed to propose agreement.");
+    }
+  }
+
+  const stats = agreements.reduce(
+    (acc, a) => {
+      const isSupplier = a.supplierId === currentUserId;
+      if (isSupplier) acc.receivable += a.creditAmount;
+      else acc.payable += a.creditAmount;
+      acc.outstanding += a.outstanding;
+      if (a.status === "ACTIVE" || a.status === "PROPOSED") acc.active += 1;
+      return acc;
+    },
+    { receivable: 0, payable: 0, outstanding: 0, active: 0 }
+  );
+
+  const filtered = agreements.filter((a) => {
+    const isSupplier = a.supplierId === currentUserId;
+    if (filter === "all") return true;
+    if (filter === "active") return a.status === "ACTIVE" || a.status === "PROPOSED";
+    if (filter === "supplying") return isSupplier;
+    if (filter === "buying") return !isSupplier;
+    if (filter === "completed") return a.status === "COMPLETED";
+    return true;
+  });
+
+  function statusPalette(status: string): { color: string; label: string } {
+    if (status === "COMPLETED") return { color: theme.success, label: "Completed" };
+    if (status === "ACTIVE") return { color: theme.primary, label: "Active" };
+    if (status === "PROPOSED") return { color: theme.warning, label: "Proposed" };
+    if (status === "DEFAULTED") return { color: theme.danger, label: "Defaulted" };
+    return { color: theme.onSurfaceVariant, label: status };
+  }
+
+  return (
+    <View>
+      <View style={styles.lendingSummaryStrip}>
+        <View style={[styles.lendingSummaryCard, styles.lendingSummaryFeature]}>
+          <Text style={styles.lendingSummaryEyebrowLight}>OUTSTANDING</Text>
+          <Text style={styles.lendingSummaryValueLight}>₦{stats.outstanding.toLocaleString()}</Text>
+          <Text style={styles.lendingSummaryFootLight}>
+            {stats.active} active agreement{stats.active === 1 ? "" : "s"}
+          </Text>
+        </View>
+        <View style={styles.lendingSummaryRow}>
+          <View style={styles.lendingSummaryCard}>
+            <Text style={styles.lendingSummaryEyebrow}>RECEIVABLE</Text>
+            <Text style={styles.lendingSummaryValue}>₦{stats.receivable.toLocaleString()}</Text>
+          </View>
+          <View style={styles.lendingSummaryCard}>
+            <Text style={styles.lendingSummaryEyebrow}>PAYABLE</Text>
+            <Text style={styles.lendingSummaryValue}>₦{stats.payable.toLocaleString()}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.tradeCreateMobileCard}>
+        <Text style={styles.tradeCreateKicker}>New trade agreement</Text>
+        <Text style={styles.tradeCreateTitle}>Create a formal buyer credit</Text>
+        <Text style={styles.tradeCreateBody}>
+          Record customer details, goods supplied, repayment date, and buyer acceptance under Assist NG trade-credit rules.
+        </Text>
+
+        <View style={styles.tradeSupplierBadge}>
+          <Text style={styles.tradeSupplierBadgeKicker}>Issuing entity</Text>
+          <Text style={styles.tradeSupplierBadgeTitle}>Assist NG verified supplier</Text>
+          <Text style={styles.tradeSupplierBadgeBody}>Agreement history contributes to buyer Trust Score outcomes.</Text>
+        </View>
+
+        <Field
+          keyboardType="email-address"
+          label="Buyer email"
+          onChangeText={setBuyerEmail}
+          value={buyerEmail}
+        />
+        <Field label="Goods / invoice details" onChangeText={setGoodsDescription} value={goodsDescription} />
+        <View style={styles.tradeCreateFieldRow}>
+          <View style={{ flex: 1 }}>
+            <Field
+              keyboardType="phone-pad"
+              label="Credit amount (NGN)"
+              onChangeText={setCreditAmount}
+              value={creditAmount}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+          </View>
+        </View>
+        <Field
+          keyboardType="phone-pad"
+          label="Buyer phone (optional)"
+          onChangeText={setBuyerPhone}
+          value={buyerPhone}
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={!buyerPhone.trim()}
+          onPress={() => setWhatsappOptIn(!whatsappOptIn)}
+          style={[
+            styles.tradeToggleCard,
+            whatsappOptIn && styles.tradeToggleCardActive,
+            !buyerPhone.trim() && styles.buttonDisabled,
+          ]}
+        >
+          <View>
+            <Text style={styles.tradeToggleTitle}>WhatsApp invite</Text>
+            <Text style={styles.tradeToggleBody}>Send the buyer an agreement notice</Text>
+          </View>
+          <Text style={styles.tradeToggleState}>{whatsappOptIn ? "On" : "Off"}</Text>
+        </Pressable>
+        <View style={styles.tradeRiskMobileCard}>
+          <Text style={styles.tradeCreateKicker}>Risk projection</Text>
+          <Text style={styles.tradeRiskMobileTitle}>Buyer acceptance required</Text>
+          <Text style={styles.tradeCreateBody}>
+            Repayment, default, and completion events will be written to the Trust Score ledger.
+          </Text>
+        </View>
+        {formError ? (
+          <View style={styles.alertBanner}>
+            <View style={styles.alertBannerIcon}>
+              <Text style={{ color: theme.warning, fontSize: 14, fontWeight: "800" }}>!</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.alertBannerTitle, { color: theme.onWarningContainer }]}>Check the form</Text>
+              <Text style={[styles.alertBannerBody, { color: theme.onWarningContainer }]}>{formError}</Text>
+            </View>
+          </View>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          disabled={isProposing}
+          onPress={onSubmitPropose}
+          style={[styles.primaryButton, isProposing && styles.buttonDisabled]}
+        >
+          {isProposing ? (
+            <ActivityIndicator color={theme.onPrimary} />
+          ) : (
+            <Text style={styles.primaryButtonText}>Generate and send agreement</Text>
+          )}
+        </Pressable>
+      </View>
+
+      {agreementExecuted ? (
+        <View style={styles.tradeSuccessMobileCard}>
+          <View style={styles.tradeSuccessMobileMark}>
+            <Text style={styles.tradeSuccessMobileMarkText}>✓</Text>
+          </View>
+          <Text style={styles.tradeCreateKicker}>Agreement executed</Text>
+          <Text style={styles.tradeCreateTitle}>Trade agreement generated</Text>
+          <Text style={styles.tradeCreateBody}>
+            The agreement has been recorded and is awaiting buyer acceptance before activation.
+          </Text>
+          <View style={styles.tradeSuccessMobileGrid}>
+            <View>
+              <Text style={styles.tradeSuccessMobileLabel}>Status</Text>
+              <Text style={styles.tradeSuccessMobileValue}>Proposed</Text>
+            </View>
+            <View>
+              <Text style={styles.tradeSuccessMobileLabel}>Ledger reference</Text>
+              <Text style={styles.tradeSuccessMobileValue}>Pending sync</Text>
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setAgreementExecuted(false)}
+            style={styles.tradeSuccessMobileButton}
+          >
+            <Text style={styles.tradeSuccessMobileButtonText}>Return to trade credit</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <View style={styles.tradeInvoiceMobileCard}>
+        <Text style={styles.tradeCreateKicker}>Review digital invoice</Text>
+        <View style={styles.tradeInvoicePreviewMobile}>
+          <View style={styles.tradeInvoicePaperMobile}>
+            <Text style={styles.tradeInvoicePaperKicker}>Invoice</Text>
+            <Text style={styles.tradeInvoicePaperTitle}>{goodsDescription || "Goods supplied on credit"}</Text>
+            <Text style={styles.tradeInvoicePaperMeta}>NGN {Number(creditAmount || 0).toLocaleString()}</Text>
+          </View>
+        </View>
+        <View style={styles.tradeInvoiceBreakdownMobile}>
+          <Text style={styles.tradeSuccessMobileLabel}>Parsed invoice amount</Text>
+          <Text style={styles.tradeInvoiceAmountMobile}>NGN {Number(creditAmount || 0).toLocaleString()}</Text>
+          <Text style={styles.tradeCreateBody}>Buyer acceptance and repayment history will be logged to Trust Score.</Text>
+        </View>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.lendingFilters}
+        contentContainerStyle={styles.lendingFiltersContent}
+      >
+        {(
+          [
+            ["all", "All"],
+            ["active", "Active"],
+            ["supplying", "Supplying"],
+            ["buying", "Buying"],
+            ["completed", "Completed"],
+          ] as const
+        ).map(([key, label]) => {
+          const active = filter === key;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={key}
+              onPress={() => setFilter(key)}
+              style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
+            >
+              <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {filtered.length === 0 ? (
+        <View style={styles.lendingEmpty}>
+          <View style={styles.lendingEmptyIcon}>
+            <Text style={styles.lendingEmptyIconText}>▤</Text>
+          </View>
+          <Text style={styles.lendingEmptyTitle}>
+            {agreements.length === 0 ? "No trade credit yet" : "Nothing matches this filter"}
+          </Text>
+          <Text style={styles.lendingEmptyBody}>
+            {agreements.length === 0
+              ? "Issue trade credit to a buyer using the button below."
+              : "Try another filter above."}
+          </Text>
+        </View>
+      ) : (
+        filtered.map((agreement) => {
+          const isSupplier = agreement.supplierId === currentUserId;
+          const palette = statusPalette(agreement.status);
+          const dueDate = new Date(agreement.dueAt);
+          const isOverdue = (agreement.status === "ACTIVE" || agreement.status === "PROPOSED") && dueDate < new Date();
+          const total = agreement.creditAmount;
+          const paidPct =
+            total > 0 ? Math.max(0, Math.min(100, Math.round(((total - agreement.outstanding) / total) * 100))) : 0;
+          return (
+            <View key={agreement.id} style={styles.lendingCard}>
+              <View style={[styles.lendingCardStripe, { backgroundColor: palette.color }]} />
+              <View style={styles.lendingCardBody}>
+                <View style={styles.lendingCardHead}>
+                  <View style={[styles.lendingCardRolePill, isSupplier ? styles.lendingRoleLender : styles.lendingRoleBorrower]}>
+                    <Text
+                      style={[
+                        styles.lendingCardRoleText,
+                        { color: isSupplier ? theme.primary : theme.onSurfaceVariant },
+                      ]}
+                    >
+                      {isSupplier ? "SUPPLYING" : "BUYING"}
+                    </Text>
+                  </View>
+                  <Text style={[styles.lendingCardStatus, { color: isOverdue ? theme.danger : palette.color }]}>
+                    {isOverdue ? "OVERDUE" : palette.label.toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.lendingCardPrincipalLabel}>
+                  {agreement.goodsDescription ? agreement.goodsDescription.toUpperCase() : "TRADE CREDIT"}
+                </Text>
+                <Text style={styles.lendingCardPrincipal}>₦{agreement.creditAmount.toLocaleString()}</Text>
+                <View style={styles.lendingCardMeta}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lendingCardMetaLabel}>OUTSTANDING</Text>
+                    <Text style={styles.lendingCardMetaValue}>₦{agreement.outstanding.toLocaleString()}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lendingCardMetaLabel}>DUE</Text>
+                    <Text style={styles.lendingCardMetaValue}>{dueDate.toLocaleDateString()}</Text>
+                  </View>
+                </View>
+                <View style={styles.lendingCardProgressRow}>
+                  <Text style={styles.lendingCardProgressLabel}>Repayment</Text>
+                  <Text style={styles.lendingCardProgressLabel}>{paidPct}%</Text>
+                </View>
+                <View style={styles.lendingCardTrack}>
+                  <View style={[styles.lendingCardFill, { width: `${paidPct}%`, backgroundColor: palette.color }]} />
+                </View>
+              </View>
+            </View>
+          );
+        })
+      )}
+
+      {proposeOpen && (
+        <View style={[styles.card, { marginTop: 16 }]}>
+          <View style={styles.cardHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardKicker}>Issue trade credit</Text>
+              <Text style={styles.cardTitle}>New agreement</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setProposeOpen(false)}
+              style={styles.walletActionClose}
+            >
+              <Text style={styles.walletActionCloseText}>✕</Text>
+            </Pressable>
+          </View>
+          <Field
+            keyboardType="email-address"
+            label="Buyer email"
+            onChangeText={setBuyerEmail}
+            value={buyerEmail}
+          />
+          <Field label="Goods / services description" onChangeText={setGoodsDescription} value={goodsDescription} />
+          <Field
+            keyboardType="phone-pad"
+            label="Credit amount (NGN)"
+            onChangeText={setCreditAmount}
+            value={creditAmount}
+          />
+          <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+          <Field
+            keyboardType="phone-pad"
+            label="Buyer phone (optional)"
+            onChangeText={setBuyerPhone}
+            value={buyerPhone}
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={!buyerPhone.trim()}
+            onPress={() => setWhatsappOptIn(!whatsappOptIn)}
+            style={[
+              styles.preferenceButton,
+              whatsappOptIn && styles.preferenceButtonActive,
+              !buyerPhone.trim() && styles.buttonDisabled,
+            ]}
+          >
+            <Text style={[styles.preferenceButtonText, whatsappOptIn && styles.preferenceButtonTextActive]}>
+              {whatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
+            </Text>
+            <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
+          </Pressable>
+          {formError ? (
+            <View style={styles.alertBanner}>
+              <View style={styles.alertBannerIcon}>
+                <Text style={{ color: theme.warning, fontSize: 14, fontWeight: "800" }}>⚠</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.alertBannerTitle, { color: theme.onWarningContainer }]}>Check the form</Text>
+                <Text style={[styles.alertBannerBody, { color: theme.onWarningContainer }]}>{formError}</Text>
+              </View>
+            </View>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={isProposing}
+            onPress={onSubmitPropose}
+            style={[styles.primaryButton, isProposing && styles.buttonDisabled]}
+          >
+            {isProposing ? (
+              <ActivityIndicator color={theme.onPrimary} />
+            ) : (
+              <Text style={styles.primaryButtonText}>Propose agreement</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function WalletScreen({
+  balance,
+  hasWallet,
+  transactions,
+  depositAmount,
+  withdrawAmount,
+  setDepositAmount,
+  setWithdrawAmount,
+  onCreateWallet,
+  onDeposit,
+  onWithdraw,
+  isCreating,
+  isDepositing,
+  isWithdrawing,
+}: {
+  balance: number;
+  hasWallet: boolean;
+  transactions: WalletTransactionsListResponse["transactions"];
+  depositAmount: string;
+  withdrawAmount: string;
+  setDepositAmount: (value: string) => void;
+  setWithdrawAmount: (value: string) => void;
+  onCreateWallet: () => void;
+  onDeposit: () => void;
+  onWithdraw: () => void;
+  isCreating: boolean;
+  isDepositing: boolean;
+  isWithdrawing: boolean;
+}) {
+  const [action, setAction] = useState<"deposit" | "withdraw" | null>(null);
+
+  const summary = transactions.reduce(
+    (acc, tx) => {
+      if (tx.type === "CREDIT") acc.credits += tx.amount;
+      else acc.debits += tx.amount;
+      return acc;
+    },
+    { credits: 0, debits: 0 }
+  );
+
+  if (!hasWallet) {
+    return (
+      <View>
+        <View style={styles.walletHeroEmpty}>
+          <Text style={styles.walletHeroEmptyEyebrow}>WALLET</Text>
+          <Text style={styles.walletHeroEmptyTitle}>Create your ASSIST wallet</Text>
+          <Text style={styles.walletHeroEmptyBody}>
+            Your wallet powers contributions, lending repayments, and payouts. Setup takes a minute.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isCreating}
+            onPress={onCreateWallet}
+            style={[styles.primaryButton, { alignSelf: "flex-start", marginTop: 8 }]}
+          >
+            {isCreating ? (
+              <ActivityIndicator color={theme.onPrimary} />
+            ) : (
+              <Text style={styles.primaryButtonText}>Create wallet</Text>
+            )}
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View>
+      {/* Gradient hero */}
+      <View style={styles.walletScreenHero}>
+        <Text style={styles.walletScreenEyebrow}>AVAILABLE BALANCE</Text>
+        <Text style={styles.walletScreenAmount}>₦{balance.toLocaleString()}</Text>
+
+        <View style={styles.walletScreenStats}>
+          <View>
+            <Text style={styles.walletScreenStatsLabel}>TOTAL IN</Text>
+            <Text style={styles.walletScreenStatsValue}>₦{summary.credits.toLocaleString()}</Text>
+          </View>
+          <View style={styles.walletScreenStatsDivider} />
+          <View>
+            <Text style={styles.walletScreenStatsLabel}>TOTAL OUT</Text>
+            <Text style={styles.walletScreenStatsValue}>₦{summary.debits.toLocaleString()}</Text>
+          </View>
+        </View>
+
+        <View style={styles.walletScreenActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setAction(action === "deposit" ? null : "deposit")}
+            style={[
+              styles.walletScreenActionPrimary,
+              action === "deposit" && styles.walletScreenActionActive,
+            ]}
+          >
+            <View style={styles.walletScreenActionIconPrimary}>
+              <Text style={{ color: theme.primary, fontWeight: "800" }}>↓</Text>
+            </View>
+            <Text style={styles.walletScreenActionPrimaryText}>Fund wallet</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setAction(action === "withdraw" ? null : "withdraw")}
+            style={[
+              styles.walletScreenActionGhost,
+              action === "withdraw" && styles.walletScreenActionActive,
+            ]}
+          >
+            <View style={styles.walletScreenActionIconGhost}>
+              <Text style={{ color: theme.onPrimary, fontWeight: "800" }}>↑</Text>
+            </View>
+            <Text style={styles.walletScreenActionGhostText}>Withdraw</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Inline action panel */}
+      {action ? (
+        <View style={styles.walletActionPanel}>
+          <View style={styles.groupsCreateOpenHead}>
+            <Text style={styles.mobileIntroTitle}>
+              {action === "deposit" ? "Fund your wallet" : "Withdraw to your bank"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAction(null)}
+              style={styles.walletActionClose}
+            >
+              <Text style={styles.walletActionCloseText}>✕</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.walletActionHint}>
+            {action === "deposit"
+              ? "Funds will reflect immediately in your wallet."
+              : "Withdrawals settle to the bank account linked to your ASSIST wallet."}
+          </Text>
+          <Text style={styles.walletAmountLabel}>AMOUNT</Text>
+          <View style={styles.walletAmountInput}>
+            <Text style={styles.walletAmountCurrency}>₦</Text>
+            <TextInput
+              keyboardType="numeric"
+              onChangeText={action === "deposit" ? setDepositAmount : setWithdrawAmount}
+              style={styles.walletAmountField}
+              value={action === "deposit" ? depositAmount : withdrawAmount}
+            />
+          </View>
+          <View style={styles.walletQuickAmounts}>
+            {[1000, 5000, 10000, 20000].map((amount) => (
+              <Pressable
+                accessibilityRole="button"
+                key={amount}
+                onPress={() => {
+                  if (action === "deposit") setDepositAmount(String(amount));
+                  else setWithdrawAmount(String(amount));
+                }}
+                style={styles.walletQuickAmountPill}
+              >
+                <Text style={styles.walletQuickAmountText}>₦{amount.toLocaleString()}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={
+              (action === "deposit" && isDepositing) ||
+              (action === "withdraw" && (isWithdrawing || balance < Number(withdrawAmount || 0)))
+            }
+            onPress={action === "deposit" ? onDeposit : onWithdraw}
+            style={[styles.primaryButton, { marginTop: 12 }]}
+          >
+            {(action === "deposit" && isDepositing) || (action === "withdraw" && isWithdrawing) ? (
+              <ActivityIndicator color={theme.onPrimary} />
+            ) : (
+              <Text style={styles.primaryButtonText}>
+                {action === "deposit" ? "Confirm deposit" : "Confirm withdrawal"}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Transaction history */}
+      <Text style={styles.walletHistoryHeading}>Transaction history</Text>
+      {transactions.length === 0 ? (
+        <View style={styles.lendingEmpty}>
+          <View style={styles.lendingEmptyIcon}>
+            <Text style={styles.lendingEmptyIconText}>▤</Text>
+          </View>
+          <Text style={styles.lendingEmptyTitle}>No transactions yet</Text>
+          <Text style={styles.lendingEmptyBody}>
+            Once you fund or use your wallet, the ledger will populate here.
+          </Text>
+        </View>
+      ) : (
+        transactions.map((tx) => {
+          const label = describeTransaction(tx);
+          const tone: CatTone = label.startsWith("Deposit")
+            ? "deposit"
+            : label.startsWith("Withdrawal")
+            ? "withdrawal"
+            : label.includes("Payout")
+            ? "payout"
+            : label.includes("Recovery")
+            ? "recovery"
+            : label.includes("P2P") || label.includes("Lending")
+            ? "lending"
+            : label.includes("Trade")
+            ? "trade"
+            : "neutral";
+          const badge = catBadgeStyle(tone);
+          const glyph = label.startsWith("Deposit")
+            ? "↓"
+            : label.startsWith("Withdrawal")
+            ? "↑"
+            : label.includes("Payout")
+            ? "★"
+            : label.includes("Recovery")
+            ? "↻"
+            : label.includes("P2P") || label.includes("Lending")
+            ? "↔"
+            : label.includes("Trade")
+            ? "▤"
+            : "•";
+          const isCredit = tx.type === "CREDIT";
+          return (
+            <View key={tx.id} style={styles.walletHistoryRow}>
+              <View style={[styles.catBadge, { backgroundColor: badge.backgroundColor, width: 40, height: 40 }]}>
+                <Text style={{ color: badge.color, fontSize: 16, fontWeight: "800" }}>{glyph}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.walletHistoryTitle}>{label}</Text>
+                <Text style={styles.walletHistoryMeta}>
+                  {new Date(tx.createdAt).toLocaleString()} · {tx.status}
+                </Text>
+              </View>
+              <Text style={[styles.walletHistoryAmount, isCredit && styles.walletHistoryAmountCredit]}>
+                {isCredit ? "+" : "−"}₦{tx.amount.toLocaleString()}
+              </Text>
+            </View>
+          );
+        })
+      )}
     </View>
   );
 }
@@ -2103,7 +3628,7 @@ function BusinessDashboardCard({
 
       <Text style={styles.sectionTitle}>Quick Actions</Text>
       <View style={styles.dashboardActionGrid}>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("history")} style={styles.dashboardActionPrimary}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("wallet")} style={styles.dashboardActionPrimary}>
           <Text style={styles.dashboardActionPrimaryText}>Send Invoice</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => onNavigate("groups")} style={styles.dashboardAction}>
@@ -2173,80 +3698,6 @@ function CooperativeDashboardCard({
   );
 }
 
-function BusinessVerificationWorkflow({ score }: { score: number }) {
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardKicker}>Business verification</Text>
-      <Text style={styles.cardTitle}>Corporate Identity</Text>
-      <StatusRow label="Step" value="1 of 3" />
-      <Field label="Company Registration Number (RC)" onChangeText={() => undefined} value="RC-1234567" />
-      <View style={styles.uploadPanel}>
-        <Text style={styles.uploadIcon}>^</Text>
-        <Text style={styles.cardTitle}>Drop certificate here</Text>
-        <Text style={styles.emptyText}>Maximum file size: 10MB (PDF, PNG, JPG)</Text>
-      </View>
-      <View style={styles.verificationScoreRing}>
-        <Text style={styles.businessMetricValue}>{score}/100</Text>
-        <Text style={styles.emptyText}>Estimated Trust Score</Text>
-      </View>
-      <Pressable accessibilityRole="button" style={styles.primaryButton}>
-        <Text style={styles.primaryButtonText}>Continue Verification</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function CooperativeVerificationWorkflow() {
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardKicker}>Cooperative verification</Text>
-      <Text style={styles.cardTitle}>Governance & Circle Validation</Text>
-      <StatusRow label="Step" value="1 of 3" />
-      <Field label="Registration / society number" onChangeText={() => undefined} value="COOP-2026-001" />
-      <View style={styles.uploadPanel}>
-        <Text style={styles.uploadIcon}>^</Text>
-        <Text style={styles.cardTitle}>Upload bylaws or registration certificate</Text>
-        <Text style={styles.emptyText}>PDF, PNG or JPG. Used to verify member governance authority.</Text>
-      </View>
-      <StatusRow label="Target access" value="Transparent Contribution Circles" />
-      <Pressable accessibilityRole="button" style={styles.primaryButton}>
-        <Text style={styles.primaryButtonText}>Continue Cooperative Review</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function PaymentReceiptDetail() {
-  return (
-    <View style={styles.businessDashboard}>
-      <View style={styles.card}>
-        <Text style={styles.cardKicker}>Back to History</Text>
-        <Text style={styles.cardTitle}>Receipt for Invoice #AS-992-LW</Text>
-        <View style={styles.dashboardActionGrid}>
-          <Pressable accessibilityRole="button" style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>Print Receipt</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.primaryButton}>
-            <Text style={styles.primaryButtonText}>Download PDF</Text>
-          </Pressable>
-        </View>
-      </View>
-      <View style={styles.receiptPanel}>
-        <Text style={styles.cardKicker}>Transaction Status</Text>
-        <Text style={styles.receiptStatus}>Settle & Audited</Text>
-        <StatusRow label="Total Amount Paid" value="NGN 303,000.00" />
-        <StatusRow label="Sender" value="Global Logistics Ltd." />
-        <StatusRow label="Recipient" value="Port Authority Services" />
-        <StatusRow label="Description" value="Quarterly maintenance fee and priority clearing services." />
-      </View>
-      <View style={styles.growthToolkit}>
-        <Text style={styles.growthTitle}>ATS Impact</Text>
-        <Text style={styles.growthBody}>This timely transaction positively influenced your trust rating.</Text>
-        <Text style={styles.receiptBoost}>+2 point increase</Text>
-      </View>
-    </View>
-  );
-}
 
 function RecentBusinessTransactions() {
   return (
@@ -2366,7 +3817,7 @@ function OnboardingCard({
       {!activeWallet ? (
         <>
           <View style={styles.formGrid}>
-            <Field label="Date of birth" onChangeText={setDateOfBirth} value={dateOfBirth} />
+            <DateField label="Date of birth" mode="past" onChange={setDateOfBirth} value={dateOfBirth} />
             <Field label="State" onChangeText={setStateName} value={stateName} />
           </View>
           <View style={styles.formGrid}>
@@ -2428,32 +3879,55 @@ function OnboardingCard({
       {activeWallet && walletTransactions.transactions.length ? (
         <View style={styles.transactionList}>
           <Text style={styles.cardKicker}>Recent transactions</Text>
-          {walletTransactions.transactions.slice(0, 5).map((transaction) => (
-            <View key={transaction.id} style={styles.transactionRow}>
-              <View
-                style={[
-                  styles.transactionIcon,
-                  transaction.type === "CREDIT" ? styles.transactionIconCredit : styles.transactionIconDebit
-                ]}
-              >
-                <Text style={styles.transactionIconText}>{transaction.type === "CREDIT" ? "+" : "-"}</Text>
-              </View>
-              <View style={styles.transactionDetails}>
-                <Text style={styles.transactionTitle}>
-                  {describeTransaction(transaction)}
-                </Text>
-                <Text style={styles.transactionMeta}>{new Date(transaction.createdAt).toLocaleString()}</Text>
-              </View>
-              <View style={styles.transactionAmountColumn}>
-                <Text style={transaction.type === "CREDIT" ? styles.transactionAmountCredit : styles.transactionAmountDebit}>
-                  {transaction.type === "CREDIT" ? "+" : "-"}NGN {transaction.amount.toLocaleString()}
-                </Text>
-                <View style={[styles.statusPill, statusPillStyle(transaction.status)]}>
-                  <Text style={[styles.statusPillText, statusPillTextStyle(transaction.status)]}>{transaction.status}</Text>
+          {walletTransactions.transactions.slice(0, 5).map((transaction) => {
+            const label = describeTransaction(transaction);
+            const tone: CatTone = label.startsWith("Deposit")
+              ? "deposit"
+              : label.startsWith("Withdrawal")
+              ? "withdrawal"
+              : label.includes("Payout")
+              ? "payout"
+              : label.includes("Recovery")
+              ? "recovery"
+              : label.includes("P2P") || label.includes("Lending")
+              ? "lending"
+              : label.includes("Trade")
+              ? "trade"
+              : "neutral";
+            const badge = catBadgeStyle(tone);
+            const glyph = label.startsWith("Deposit")
+              ? "↓"
+              : label.startsWith("Withdrawal")
+              ? "↑"
+              : label.includes("Payout")
+              ? "★"
+              : label.includes("Recovery")
+              ? "↻"
+              : label.includes("P2P") || label.includes("Lending")
+              ? "↔"
+              : label.includes("Trade")
+              ? "▤"
+              : "•";
+            return (
+              <View key={transaction.id} style={styles.transactionRow}>
+                <View style={[styles.catBadge, { backgroundColor: badge.backgroundColor }]}>
+                  <Text style={{ color: badge.color, fontSize: 15, fontWeight: "800" }}>{glyph}</Text>
+                </View>
+                <View style={styles.transactionDetails}>
+                  <Text style={styles.transactionTitle}>{label}</Text>
+                  <Text style={styles.transactionMeta}>{new Date(transaction.createdAt).toLocaleString()}</Text>
+                </View>
+                <View style={styles.transactionAmountColumn}>
+                  <Text style={transaction.type === "CREDIT" ? styles.transactionAmountCredit : styles.transactionAmountDebit}>
+                    {transaction.type === "CREDIT" ? "+" : "-"}NGN {transaction.amount.toLocaleString()}
+                  </Text>
+                  <View style={[styles.statusPill, statusPillStyle(transaction.status)]}>
+                    <Text style={[styles.statusPillText, statusPillTextStyle(transaction.status)]}>{transaction.status}</Text>
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       ) : null}
 
@@ -2546,45 +4020,70 @@ function GroupsCard({
         </Pressable>
       </View>
 
-      <Field label="Search Groups" onChangeText={setSearch} value={search} />
-      <View style={styles.groupFilterRow}>
+      <View style={styles.groupSearchField}>
+        <Text style={styles.groupSearchIcon}>⌕</Text>
+        <TextInput
+          onChangeText={setSearch}
+          placeholder="Search groups by name or trust tier"
+          placeholderTextColor={theme.onSurfaceVariant}
+          style={styles.groupSearchInput}
+          value={search}
+        />
+      </View>
+
+      <Text style={styles.groupFilterLabel}>FREQUENCY</Text>
+      <ScrollView
+        contentContainerStyle={styles.groupFilterTrayContent}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.groupFilterTray}
+      >
         {[
           { label: "All", value: "ALL" },
           { label: "Daily", value: "DAILY" },
           { label: "Weekly", value: "WEEKLY" },
           { label: "Monthly", value: "MONTHLY" }
-        ].map((filter) => (
-          <Pressable
-            accessibilityRole="button"
-            key={filter.value}
-            onPress={() => setFrequencyFilter(filter.value as typeof frequencyFilter)}
-            style={[styles.groupFilterChip, frequencyFilter === filter.value && styles.groupFilterChipActive]}
-          >
-            <Text style={[styles.groupFilterChipText, frequencyFilter === filter.value && styles.groupFilterChipTextActive]}>
-              {filter.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={styles.groupFilterRow}>
+        ].map((filter) => {
+          const active = frequencyFilter === filter.value;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={filter.value}
+              onPress={() => setFrequencyFilter(filter.value as typeof frequencyFilter)}
+              style={[styles.groupSegPill, active && styles.groupSegPillActive]}
+            >
+              <Text style={[styles.groupSegPillText, active && styles.groupSegPillTextActive]}>{filter.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <Text style={styles.groupFilterLabel}>TRUST TIER</Text>
+      <ScrollView
+        contentContainerStyle={styles.groupFilterTrayContent}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.groupFilterTray}
+      >
         {[
           { label: "All Tiers", value: "ALL" },
           { label: "Standard", value: "STANDARD" },
           { label: "Enhanced", value: "ENHANCED" },
           { label: "Premium", value: "PREMIUM_TRUST" }
-        ].map((filter) => (
-          <Pressable
-            accessibilityRole="button"
-            key={filter.value}
-            onPress={() => setTierFilter(filter.value as typeof tierFilter)}
-            style={[styles.groupFilterChip, tierFilter === filter.value && styles.groupFilterChipActive]}
-          >
-            <Text style={[styles.groupFilterChipText, tierFilter === filter.value && styles.groupFilterChipTextActive]}>
-              {filter.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        ].map((filter) => {
+          const active = tierFilter === filter.value;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={filter.value}
+              onPress={() => setTierFilter(filter.value as typeof tierFilter)}
+              style={[styles.groupSegPill, active && styles.groupSegPillActive]}
+            >
+              <Text style={[styles.groupSegPillText, active && styles.groupSegPillTextActive]}>{filter.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {filteredGroups.length ? (
         <View style={styles.groupList}>
@@ -2632,49 +4131,76 @@ function GroupsCard({
       {selectedGroupDetail ? (
         <View style={styles.groupDetailPanel}>
           <Text style={styles.cardKicker}>Join requirements</Text>
-          <StatusRow label="Wallet" value={selectedGroupDetail.requirements.walletRequired ? "Required" : "Not required"} />
-          <StatusRow label="Identity" value={selectedGroupDetail.requirements.identityVerificationRequired ? "Required" : "Not required"} />
-          <StatusRow
-            label="Admin fee"
-            value={
-              selectedGroupDetail.group.adminFeeEnabled
-                ? `NGN ${selectedGroupDetail.group.adminFeeAmount.toLocaleString()}`
-                : "No Admin Fee"
-            }
-          />
-          <StatusRow
-            label="Admin sets"
-            value={
-              !selectedGroupDetail.group.adminFeeEnabled
-                ? "No Admin Fee"
-                : "Amount only"
-            }
-          />
-          <StatusRow label="Consent" value={selectedGroupDetail.currentUser.hasConsented ? "Stored" : "Required"} />
-          <StatusRow label="Membership" value={selectedGroupDetail.currentUser.isMember ? "Member" : "Not joined"} />
-          <StatusRow label="Can join now" value={selectedGroupDetail.currentUser.canJoin ? "Yes" : "No"} />
-          <StatusRow label="Cycles" value={`${selectedGroupDetail.cycleSummary.paidCycles}/${selectedGroupDetail.cycleSummary.totalCycles} paid`} />
-          <StatusRow label="Collected" value={`NGN ${selectedGroupDetail.cycleSummary.totalCollected.toLocaleString()}`} />
-          <StatusRow label="Paid out" value={`NGN ${selectedGroupDetail.cycleSummary.totalPaidOut.toLocaleString()}`} />
-          <StatusRow
-            label="Cycle next"
-            value={
-              selectedGroupDetail.cycleSummary.nextAction === "GROUP_COMPLETED"
-                ? "Group completed"
-                : selectedGroupDetail.cycleSummary.activeCycleNumber
-                  ? `Cycle ${selectedGroupDetail.cycleSummary.activeCycleNumber} / ${selectedGroupDetail.cycleSummary.activeCycleState}`
-                  : selectedGroupDetail.cycleSummary.nextAction
-            }
-          />
-          {selectedGroupDetail.cycleSummary.lastPayoutCompletedAt ? (
-            <StatusRow
-              label="Last payout"
-              value={new Date(selectedGroupDetail.cycleSummary.lastPayoutCompletedAt).toLocaleDateString()}
-            />
-          ) : null}
-          {pendingRequest ? (
-            <StatusRow label="Join request" value={`Pending / ${new Date(pendingRequest.createdAt).toLocaleDateString()}`} />
-          ) : null}
+          <View style={styles.groupReqChipRow}>
+            {(
+              [
+                ["Wallet", selectedGroupDetail.requirements.walletRequired],
+                ["Identity", selectedGroupDetail.requirements.identityVerificationRequired],
+                ["Consent", !selectedGroupDetail.currentUser.hasConsented],
+              ] as const
+            ).map(([label, required]) => (
+              <View key={label} style={[styles.groupReqChip, required ? styles.groupReqChipRequired : styles.groupReqChipDone]}>
+                <Text style={[styles.groupReqChipText, { color: required ? theme.onWarningContainer : theme.onSuccessContainer }]}>
+                  {required ? "○" : "✓"} {label}
+                </Text>
+              </View>
+            ))}
+            {selectedGroupDetail.group.adminFeeEnabled ? (
+              <View style={[styles.groupReqChip, styles.groupReqChipRequired]}>
+                <Text style={[styles.groupReqChipText, { color: theme.onWarningContainer }]}>
+                  ₦{selectedGroupDetail.group.adminFeeAmount.toLocaleString()} admin fee
+                </Text>
+              </View>
+            ) : null}
+            {selectedGroupDetail.currentUser.isMember ? (
+              <View style={[styles.groupReqChip, styles.groupReqChipDone]}>
+                <Text style={[styles.groupReqChipText, { color: theme.onSuccessContainer }]}>✓ Member</Text>
+              </View>
+            ) : null}
+            {pendingRequest ? (
+              <View style={[styles.groupReqChip, styles.groupReqChipRequired]}>
+                <Text style={[styles.groupReqChipText, { color: theme.onWarningContainer }]}>
+                  Request pending · {new Date(pendingRequest.createdAt).toLocaleDateString()}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Text style={[styles.cardKicker, { marginTop: 8 }]}>Cycle summary</Text>
+          <View style={styles.groupDetailMetaGrid}>
+            <View style={styles.groupDetailMetaCell}>
+              <Text style={styles.lendingCardMetaLabel}>CYCLES PAID</Text>
+              <Text style={styles.lendingCardMetaValue}>
+                {selectedGroupDetail.cycleSummary.paidCycles}/{selectedGroupDetail.cycleSummary.totalCycles}
+              </Text>
+            </View>
+            <View style={styles.groupDetailMetaCell}>
+              <Text style={styles.lendingCardMetaLabel}>NEXT</Text>
+              <Text style={styles.lendingCardMetaValue}>
+                {selectedGroupDetail.cycleSummary.nextAction === "GROUP_COMPLETED"
+                  ? "Completed"
+                  : selectedGroupDetail.cycleSummary.activeCycleNumber
+                    ? `Cycle ${selectedGroupDetail.cycleSummary.activeCycleNumber} · ${selectedGroupDetail.cycleSummary.activeCycleState}`
+                    : selectedGroupDetail.cycleSummary.nextAction}
+              </Text>
+            </View>
+            <View style={styles.groupDetailMetaCell}>
+              <Text style={styles.lendingCardMetaLabel}>COLLECTED</Text>
+              <Text style={styles.lendingCardMetaValue}>₦{selectedGroupDetail.cycleSummary.totalCollected.toLocaleString()}</Text>
+            </View>
+            <View style={styles.groupDetailMetaCell}>
+              <Text style={styles.lendingCardMetaLabel}>PAID OUT</Text>
+              <Text style={styles.lendingCardMetaValue}>₦{selectedGroupDetail.cycleSummary.totalPaidOut.toLocaleString()}</Text>
+            </View>
+            {selectedGroupDetail.cycleSummary.lastPayoutCompletedAt ? (
+              <View style={styles.groupDetailMetaCell}>
+                <Text style={styles.lendingCardMetaLabel}>LAST PAYOUT</Text>
+                <Text style={styles.lendingCardMetaValue}>
+                  {new Date(selectedGroupDetail.cycleSummary.lastPayoutCompletedAt).toLocaleDateString()}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           {!selectedGroupDetail.currentUser.hasConsented ? (
             <>
               {selectedGroupDetail.group.adminFeeEnabled ? (
@@ -2786,104 +4312,276 @@ function P2PLoansCard({
   setPurpose: (value: string) => void;
   setRepaymentAmount: (value: string) => void;
 }) {
+  type LendingFilter = "all" | "active" | "lending" | "borrowing" | "completed";
+  const [filter, setFilter] = useState<LendingFilter>("all");
+  const [proposeOpen, setProposeOpen] = useState(false);
+
+  const stats = agreements.reduce(
+    (acc, a) => {
+      const isLender = a.lenderId === currentUserId;
+      if (isLender) acc.lent += a.principalAmount;
+      else acc.borrowed += a.principalAmount;
+      acc.outstanding += a.outstanding;
+      if (a.status === "ACTIVE" || a.status === "PROPOSED") acc.active += 1;
+      return acc;
+    },
+    { lent: 0, borrowed: 0, outstanding: 0, active: 0 }
+  );
+
+  const filtered = agreements.filter((a) => {
+    const isLender = a.lenderId === currentUserId;
+    if (filter === "all") return true;
+    if (filter === "active") return a.status === "ACTIVE" || a.status === "PROPOSED";
+    if (filter === "lending") return isLender;
+    if (filter === "borrowing") return !isLender;
+    if (filter === "completed") return a.status === "COMPLETED";
+    return true;
+  });
+
+  function statusPalette(status: string): { color: string; label: string } {
+    if (status === "COMPLETED") return { color: theme.success, label: "Completed" };
+    if (status === "ACTIVE") return { color: theme.primary, label: "Active" };
+    if (status === "PROPOSED") return { color: theme.warning, label: "Proposed" };
+    if (status === "DEFAULTED") return { color: theme.danger, label: "Defaulted" };
+    return { color: theme.onSurfaceVariant, label: status };
+  }
+
   return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View>
-          <Text style={styles.cardKicker}>Personal Lending</Text>
-          <Text style={styles.cardTitle}>{agreements.length} agreement{agreements.length === 1 ? "" : "s"}</Text>
+    <View>
+      {/* Summary strip */}
+      <View style={styles.lendingSummaryStrip}>
+        <View style={[styles.lendingSummaryCard, styles.lendingSummaryFeature]}>
+          <Text style={styles.lendingSummaryEyebrowLight}>OUTSTANDING</Text>
+          <Text style={styles.lendingSummaryValueLight}>₦{stats.outstanding.toLocaleString()}</Text>
+          <Text style={styles.lendingSummaryFootLight}>
+            {stats.active} active agreement{stats.active === 1 ? "" : "s"}
+          </Text>
+        </View>
+        <View style={styles.lendingSummaryRow}>
+          <View style={styles.lendingSummaryCard}>
+            <Text style={styles.lendingSummaryEyebrow}>YOU'VE LENT</Text>
+            <Text style={styles.lendingSummaryValue}>₦{stats.lent.toLocaleString()}</Text>
+          </View>
+          <View style={styles.lendingSummaryCard}>
+            <Text style={styles.lendingSummaryEyebrow}>BORROWED</Text>
+            <Text style={styles.lendingSummaryValue}>₦{stats.borrowed.toLocaleString()}</Text>
+          </View>
         </View>
       </View>
 
-      {agreements.map((agreement) => {
-        const isLender = agreement.lenderId === currentUserId;
-        return (
-          <View key={agreement.id} style={styles.transactionRow}>
-            <View style={styles.transactionDetails}>
-              <Text style={styles.transactionTitle}>
-                {isLender ? "Lending" : "Borrowing"} NGN {agreement.principalAmount.toLocaleString()}
-              </Text>
-              <Text style={styles.transactionMeta}>
-                Repayable NGN {agreement.totalRepayable.toLocaleString()} &middot; Outstanding NGN{" "}
-                {agreement.outstanding.toLocaleString()} &middot; Due {new Date(agreement.dueAt).toLocaleDateString()}
-                {agreement.whatsappInviteSentAt ? " · WhatsApp invite sent" : ""}
-              </Text>
-              <View style={[styles.statusPill, statusPillStyle(agreement.status)]}>
-                <Text style={[styles.statusPillText, statusPillTextStyle(agreement.status)]}>{agreement.status}</Text>
-              </View>
-              {!isLender && agreement.status === "PROPOSED" ? (
-                <View style={styles.segmentedControl}>
-                  <AuthModeButton active={false} label="Accept" onPress={() => onRespond(agreement.id, "ACCEPTED")} />
-                  <AuthModeButton active={false} label="Decline" onPress={() => onRespond(agreement.id, "DECLINED")} />
+      {/* Filter pills */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.lendingFilters}
+        contentContainerStyle={styles.lendingFiltersContent}
+      >
+        {(
+          [
+            ["all", "All"],
+            ["active", "Active"],
+            ["lending", "Lending"],
+            ["borrowing", "Borrowing"],
+            ["completed", "Completed"],
+          ] as const
+        ).map(([key, label]) => {
+          const active = filter === key;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={key}
+              onPress={() => setFilter(key)}
+              style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
+            >
+              <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* Agreements list */}
+      {filtered.length === 0 ? (
+        <View style={styles.lendingEmpty}>
+          <View style={styles.lendingEmptyIcon}>
+            <Text style={styles.lendingEmptyIconText}>↔</Text>
+          </View>
+          <Text style={styles.lendingEmptyTitle}>
+            {agreements.length === 0 ? "No agreements yet" : "Nothing matches this filter"}
+          </Text>
+          <Text style={styles.lendingEmptyBody}>
+            {agreements.length === 0
+              ? "Propose your first lending agreement below to get started."
+              : "Try another filter above."}
+          </Text>
+        </View>
+      ) : (
+        filtered.map((agreement) => {
+          const isLender = agreement.lenderId === currentUserId;
+          const palette = statusPalette(agreement.status);
+          const dueDate = new Date(agreement.dueAt);
+          const isOverdue = (agreement.status === "ACTIVE" || agreement.status === "PROPOSED") && dueDate < new Date();
+          const total = agreement.principalAmount + (agreement.interestAmount ?? 0);
+          const paidPct =
+            total > 0 ? Math.max(0, Math.min(100, Math.round(((total - agreement.outstanding) / total) * 100))) : 0;
+          return (
+            <View key={agreement.id} style={styles.lendingCard}>
+              <View style={[styles.lendingCardStripe, { backgroundColor: palette.color }]} />
+              <View style={styles.lendingCardBody}>
+                <View style={styles.lendingCardHead}>
+                  <View style={[styles.lendingCardRolePill, isLender ? styles.lendingRoleLender : styles.lendingRoleBorrower]}>
+                    <Text
+                      style={[
+                        styles.lendingCardRoleText,
+                        { color: isLender ? theme.primary : theme.onSurfaceVariant },
+                      ]}
+                    >
+                      {isLender ? "LENDING" : "BORROWING"}
+                    </Text>
+                  </View>
+                  <Text style={[styles.lendingCardStatus, { color: isOverdue ? theme.danger : palette.color }]}>
+                    {isOverdue ? "OVERDUE" : palette.label.toUpperCase()}
+                  </Text>
                 </View>
-              ) : null}
-              {isLender && agreement.status === "PROPOSED" ? (
-                <AuthModeButton active={false} label="Cancel" onPress={() => onCancel(agreement.id)} />
-              ) : null}
-              {!isLender && agreement.status === "ACTIVE" ? (
-                <>
-                  <Field
-                    keyboardType="phone-pad"
-                    label="Repayment amount"
-                    onChangeText={setRepaymentAmount}
-                    value={repaymentAmount}
-                  />
+                <Text style={styles.lendingCardPrincipalLabel}>PRINCIPAL</Text>
+                <Text style={styles.lendingCardPrincipal}>₦{agreement.principalAmount.toLocaleString()}</Text>
+                <View style={styles.lendingCardMeta}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lendingCardMetaLabel}>OUTSTANDING</Text>
+                    <Text style={styles.lendingCardMetaValue}>₦{agreement.outstanding.toLocaleString()}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lendingCardMetaLabel}>DUE</Text>
+                    <Text style={styles.lendingCardMetaValue}>{dueDate.toLocaleDateString()}</Text>
+                  </View>
+                </View>
+                <View style={styles.lendingCardProgressRow}>
+                  <Text style={styles.lendingCardProgressLabel}>Repayment</Text>
+                  <Text style={styles.lendingCardProgressLabel}>{paidPct}%</Text>
+                </View>
+                <View style={styles.lendingCardTrack}>
+                  <View style={[styles.lendingCardFill, { width: `${paidPct}%`, backgroundColor: palette.color }]} />
+                </View>
+
+                {!isLender && agreement.status === "PROPOSED" ? (
+                  <View style={styles.lendingCardActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => onRespond(agreement.id, "ACCEPTED")}
+                      style={styles.lendingActionPrimary}
+                    >
+                      <Text style={styles.lendingActionPrimaryText}>Accept</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => onRespond(agreement.id, "DECLINED")}
+                      style={styles.lendingActionGhost}
+                    >
+                      <Text style={styles.lendingActionGhostText}>Decline</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isLender && agreement.status === "PROPOSED" ? (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={disabled}
-                    onPress={() => onRepay(agreement.id)}
-                    style={[styles.secondaryButton, disabled && styles.buttonDisabled]}
+                    onPress={() => onCancel(agreement.id)}
+                    style={[styles.lendingActionGhost, { marginTop: 12 }]}
                   >
-                    <Text style={styles.secondaryButtonText}>Repay</Text>
+                    <Text style={styles.lendingActionGhostText}>Cancel</Text>
                   </Pressable>
-                </>
-              ) : null}
-              {agreement.status === "ACTIVE" && new Date(agreement.dueAt).getTime() <= Date.now() ? (
-                <AuthModeButton active={false} label="Evaluate (overdue)" onPress={() => onEvaluate(agreement.id)} />
-              ) : null}
+                ) : null}
+                {!isLender && agreement.status === "ACTIVE" ? (
+                  <View style={{ marginTop: 12, gap: 8 }}>
+                    <Field
+                      keyboardType="phone-pad"
+                      label="Repayment amount"
+                      onChangeText={setRepaymentAmount}
+                      value={repaymentAmount}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={disabled}
+                      onPress={() => onRepay(agreement.id)}
+                      style={[styles.lendingActionPrimary, disabled && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionPrimaryText}>Make repayment</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isOverdue && agreement.status === "ACTIVE" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => onEvaluate(agreement.id)}
+                    style={[styles.lendingActionGhost, { marginTop: 12 }]}
+                  >
+                    <Text style={styles.lendingActionGhostText}>Evaluate overdue</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
-          </View>
-        );
-      })}
-      {!agreements.length ? <Text style={styles.emptyText}>No loan agreements yet.</Text> : null}
+          );
+        })
+      )}
 
-      <View style={styles.groupDetailPanel}>
-        <Text style={styles.cardKicker}>Propose a loan agreement</Text>
-        <Field keyboardType="email-address" label="Borrower email" onChangeText={setBorrowerEmail} value={borrowerEmail} />
-        <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
-        <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
-        <Field label="Due date (YYYY-MM-DD)" onChangeText={setDueAt} value={dueAt} />
-        <Field label="Purpose (optional)" onChangeText={setPurpose} value={purpose} />
-        <Field
-          keyboardType="phone-pad"
-          label="Borrower phone (optional)"
-          onChangeText={setBorrowerPhone}
-          value={borrowerPhone}
-        />
+      {/* Propose CTA / form */}
+      {!proposeOpen ? (
         <Pressable
           accessibilityRole="button"
-          disabled={disabled || !borrowerPhone.trim()}
-          onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
-          style={[
-            styles.preferenceButton,
-            borrowerWhatsappOptIn && styles.preferenceButtonActive,
-            (disabled || !borrowerPhone.trim()) && styles.buttonDisabled
-          ]}
+          onPress={() => setProposeOpen(true)}
+          style={[styles.primaryButton, { marginTop: 16 }]}
         >
-          <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
-            {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
-          </Text>
-          <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
+          <Text style={styles.primaryButtonText}>+ Propose a lending agreement</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled}
-          onPress={onPropose}
-          style={[styles.primaryButton, disabled && styles.buttonDisabled]}
-        >
-          {isSubmitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Propose agreement</Text>}
-        </Pressable>
-      </View>
+      ) : (
+        <View style={[styles.card, { marginTop: 16 }]}>
+          <View style={styles.cardHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardKicker}>Propose a lending agreement</Text>
+              <Text style={styles.cardTitle}>New agreement</Text>
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => setProposeOpen(false)} style={styles.walletActionClose}>
+              <Text style={styles.walletActionCloseText}>✕</Text>
+            </Pressable>
+          </View>
+          <Field keyboardType="email-address" label="Borrower email" onChangeText={setBorrowerEmail} value={borrowerEmail} />
+          <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
+          <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
+          <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+          <Field label="Purpose (optional)" onChangeText={setPurpose} value={purpose} />
+          <Field
+            keyboardType="phone-pad"
+            label="Borrower phone (optional)"
+            onChangeText={setBorrowerPhone}
+            value={borrowerPhone}
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled || !borrowerPhone.trim()}
+            onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
+            style={[
+              styles.preferenceButton,
+              borrowerWhatsappOptIn && styles.preferenceButtonActive,
+              (disabled || !borrowerPhone.trim()) && styles.buttonDisabled,
+            ]}
+          >
+            <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
+              {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
+            </Text>
+            <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={onPropose}
+            style={[styles.primaryButton, disabled && styles.buttonDisabled]}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Propose agreement</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -3945,6 +5643,181 @@ function Field(props: FieldProps) {
   );
 }
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
+
+function parseYMD(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const [, y, m, d] = match;
+  const date = new Date(Number(y), Number(m) - 1, Number(d));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatYMD(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateDisplay(value: string): string {
+  const date = parseYMD(value);
+  if (!date) return "";
+  return `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3)} ${date.getFullYear()}`;
+}
+
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/**
+ * Calendar-picker replacement for free-text date entry. Keeps the same
+ * string contract (value/onChange in "YYYY-MM-DD") as the plain Field it
+ * replaces. Pure React Native — works in Expo Go with no native modules.
+ */
+function DateField({
+  label,
+  value,
+  onChange,
+  mode = "any",
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  mode?: "future" | "past" | "any";
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = parseYMD(value);
+  const today = startOfDay(new Date());
+  const [viewDate, setViewDate] = useState(() => selected ?? today);
+
+  function openPicker() {
+    setViewDate(selected ?? today);
+    setOpen(true);
+  }
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d += 1) cells.push(d);
+
+  function isDisabled(day: number): boolean {
+    const date = startOfDay(new Date(year, month, day));
+    if (mode === "future") return date.getTime() < today.getTime();
+    if (mode === "past") return date.getTime() > today.getTime();
+    return false;
+  }
+
+  function pick(day: number) {
+    if (isDisabled(day)) return;
+    onChange(formatYMD(new Date(year, month, day)));
+    setOpen(false);
+  }
+
+  function shiftMonth(delta: number) {
+    setViewDate(new Date(year, month + delta, 1));
+  }
+
+  function shiftYear(delta: number) {
+    setViewDate(new Date(year + delta, month, 1));
+  }
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <Pressable accessibilityRole="button" onPress={openPicker} style={styles.dateFieldTrigger}>
+        <Text style={value ? styles.dateFieldValue : styles.dateFieldPlaceholder}>
+          {value ? formatDateDisplay(value) : "Select a date"}
+        </Text>
+        <Text style={styles.dateFieldIcon}>📅</Text>
+      </Pressable>
+
+      <Modal animationType="fade" onRequestClose={() => setOpen(false)} transparent visible={open}>
+        <Pressable style={styles.dateModalBackdrop} onPress={() => setOpen(false)}>
+          <Pressable style={styles.dateModalCard} onPress={() => undefined}>
+            <View style={styles.dateModalHeader}>
+              <Pressable accessibilityLabel="Previous year" onPress={() => shiftYear(-1)} style={styles.dateNavButton}>
+                <Text style={styles.dateNavText}>«</Text>
+              </Pressable>
+              <Pressable accessibilityLabel="Previous month" onPress={() => shiftMonth(-1)} style={styles.dateNavButton}>
+                <Text style={styles.dateNavText}>‹</Text>
+              </Pressable>
+              <Text style={styles.dateModalTitle}>{MONTH_NAMES[month]} {year}</Text>
+              <Pressable accessibilityLabel="Next month" onPress={() => shiftMonth(1)} style={styles.dateNavButton}>
+                <Text style={styles.dateNavText}>›</Text>
+              </Pressable>
+              <Pressable accessibilityLabel="Next year" onPress={() => shiftYear(1)} style={styles.dateNavButton}>
+                <Text style={styles.dateNavText}>»</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.dateWeekRow}>
+              {WEEKDAY_LABELS.map((wd, i) => (
+                <Text key={`${wd}-${i}`} style={styles.dateWeekLabel}>{wd}</Text>
+              ))}
+            </View>
+
+            <View style={styles.dateGrid}>
+              {cells.map((day, index) => {
+                if (day === null) return <View key={`empty-${index}`} style={styles.dateCell} />;
+                const disabled = isDisabled(day);
+                const isSelected =
+                  selected != null &&
+                  selected.getFullYear() === year &&
+                  selected.getMonth() === month &&
+                  selected.getDate() === day;
+                const isToday =
+                  today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={disabled}
+                    key={`day-${day}`}
+                    onPress={() => pick(day)}
+                    style={[styles.dateCell, isSelected && styles.dateCellSelected]}
+                  >
+                    <Text
+                      style={[
+                        styles.dateCellText,
+                        disabled && styles.dateCellDisabled,
+                        isToday && !isSelected && styles.dateCellToday,
+                        isSelected && styles.dateCellTextSelected,
+                      ]}
+                    >
+                      {day}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.dateModalFooter}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={mode === "past"}
+                onPress={() => { onChange(formatYMD(today)); setOpen(false); }}
+                style={[styles.dateFooterButton, mode === "past" && styles.buttonDisabled]}
+              >
+                <Text style={styles.dateFooterButtonText}>Today</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setOpen(false)} style={styles.dateFooterButton}>
+                <Text style={styles.dateFooterButtonText}>Close</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
+
 function describeEnforcementMode(mode: string) {
   switch (mode) {
     case "LENIENT":
@@ -4083,6 +5956,20 @@ async function verifyPhone(phone: string, otp: string) {
   return apiRequest<AuthVerificationResponse>("/auth/verify-phone", {
     method: "POST",
     body: JSON.stringify({ otp, phone })
+  });
+}
+
+async function requestPasswordReset(email: string) {
+  return apiRequest<{ nextStep: string; message: string }>("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email })
+  });
+}
+
+async function submitPasswordReset(email: string, token: string, newPassword: string) {
+  return apiRequest<{ nextStep: string; message: string }>("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ email, token, newPassword })
   });
 }
 
@@ -4278,6 +6165,27 @@ async function listMyP2PAgreements(accessToken: string) {
   return apiRequest<P2PAgreementsMineListResponse>("/p2p-agreements/mine", { accessToken });
 }
 
+async function listMyTradeCreditAgreements(accessToken: string) {
+  return apiRequest<TradeCreditAgreementsMineListResponse>("/trade-credit/mine", { accessToken });
+}
+
+type ProposeTradeCreditPayload = {
+  buyerEmail: string;
+  goodsDescription: string;
+  creditAmount: number;
+  dueAt: string;
+  buyerPhone?: string;
+  buyerWhatsappOptIn?: boolean;
+};
+
+async function proposeTradeCreditAgreement(accessToken: string, payload: ProposeTradeCreditPayload) {
+  return apiRequest<TradeCreditAgreementCreateResponse>("/trade-credit", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 async function respondToP2PAgreement(accessToken: string, agreementId: string, status: "ACCEPTED" | "DECLINED") {
   return apiRequest<P2PAgreementActionResponse>(`/p2p-agreements/${agreementId}/respond`, {
     accessToken,
@@ -4455,7 +6363,10 @@ async function apiRequest<T>(
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#ffffff"
+    backgroundColor: "#ffffff",
+    // RN's SafeAreaView only applies insets on iOS — pad the Android status
+    // bar height manually so the toolbar doesn't sit under it.
+    paddingTop: Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0
   },
   keyboard: {
     flex: 1
@@ -4492,7 +6403,7 @@ const styles = StyleSheet.create({
     lineHeight: 30
   },
   titleEnding: {
-    color: theme.primary,
+    color: theme.brandOrange,
     fontSize: 34,
     fontWeight: "900",
     lineHeight: 40
@@ -4941,6 +6852,1357 @@ const styles = StyleSheet.create({
     color: theme.onSurfaceVariant,
     fontSize: 20,
     lineHeight: 22
+  },
+  mobileTabBadge: {
+    alignItems: "center",
+    borderRadius: 10,
+    height: 30,
+    justifyContent: "center",
+    marginBottom: 2,
+    width: 30
+  },
+  catBadge: {
+    alignItems: "center",
+    borderRadius: 10,
+    height: 30,
+    justifyContent: "center",
+    width: 30
+  },
+  alertBanner: {
+    backgroundColor: theme.warningContainer,
+    borderLeftWidth: 4,
+    borderRadius: 14,
+    borderLeftColor: theme.warning,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 16,
+    padding: 14
+  },
+  alertBannerIcon: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.55)",
+    borderRadius: 8,
+    height: 26,
+    justifyContent: "center",
+    width: 26
+  },
+  alertBannerTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    marginBottom: 2
+  },
+  alertBannerBody: {
+    fontSize: 12,
+    lineHeight: 17,
+    opacity: 0.86
+  },
+  alertBannerAction: {
+    alignSelf: "center",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  lendingSummaryStrip: {
+    gap: 10,
+    marginBottom: 14
+  },
+  lendingSummaryCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 16,
+    flex: 1,
+    padding: 14,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 1
+  },
+  lendingSummaryFeature: {
+    backgroundColor: theme.primary,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.2,
+    shadowRadius: 14
+  },
+  lendingSummaryRow: {
+    flexDirection: "row",
+    gap: 10
+  },
+  lendingSummaryEyebrow: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    marginBottom: 4
+  },
+  lendingSummaryEyebrowLight: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    marginBottom: 4
+  },
+  lendingSummaryValue: {
+    color: theme.onSurface,
+    fontSize: 20,
+    fontWeight: "800",
+    letterSpacing: -0.4
+  },
+  lendingSummaryValueLight: {
+    color: theme.onPrimary,
+    fontSize: 28,
+    fontWeight: "800",
+    letterSpacing: -0.6
+  },
+  lendingSummaryFootLight: {
+    color: "rgba(255,255,255,0.82)",
+    fontSize: 12,
+    marginTop: 4
+  },
+  lendingFilters: {
+    marginBottom: 12,
+    marginHorizontal: -20
+  },
+  lendingFiltersContent: {
+    gap: 8,
+    paddingHorizontal: 20
+  },
+  lendingFilterPill: {
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8
+  },
+  lendingFilterPillActive: {
+    backgroundColor: theme.surfaceContainerLowest,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 1
+  },
+  lendingFilterPillText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  lendingFilterPillTextActive: {
+    color: theme.primary,
+    fontWeight: "800"
+  },
+  lendingCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 16,
+    flexDirection: "row",
+    marginBottom: 10,
+    overflow: "hidden",
+    shadowColor: "#001c64",
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 10,
+    elevation: 1
+  },
+  lendingCardStripe: {
+    width: 4
+  },
+  lendingCardBody: {
+    flex: 1,
+    padding: 16
+  },
+  lendingCardHead: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 12
+  },
+  lendingCardRolePill: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3
+  },
+  lendingRoleLender: {
+    backgroundColor: theme.primaryContainer
+  },
+  lendingRoleBorrower: {
+    backgroundColor: theme.surfaceContainer
+  },
+  lendingCardRoleText: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5
+  },
+  lendingCardStatus: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5
+  },
+  lendingCardPrincipalLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5
+  },
+  lendingCardPrincipal: {
+    color: theme.onSurface,
+    fontSize: 26,
+    fontWeight: "800",
+    letterSpacing: -0.4,
+    marginBottom: 12
+  },
+  lendingCardMeta: {
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 14
+  },
+  lendingCardMetaLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 2
+  },
+  lendingCardMetaValue: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  lendingCardProgressRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 6
+  },
+  lendingCardProgressLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "700"
+  },
+  lendingCardTrack: {
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    height: 5,
+    overflow: "hidden"
+  },
+  lendingCardFill: {
+    borderRadius: 999,
+    height: "100%"
+  },
+  lendingCardActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14
+  },
+  lendingActionPrimary: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 42,
+    paddingHorizontal: 16
+  },
+  lendingActionPrimaryText: {
+    color: theme.onPrimary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  lendingActionGhost: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 999,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 42,
+    paddingHorizontal: 16
+  },
+  lendingActionGhostText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  lendingEmpty: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 16,
+    borderStyle: "dashed",
+    borderWidth: 1,
+    marginBottom: 10,
+    padding: 24
+  },
+  lendingEmptyIcon: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 14,
+    height: 48,
+    justifyContent: "center",
+    marginBottom: 12,
+    width: 48
+  },
+  lendingEmptyIconText: {
+    color: theme.primary,
+    fontSize: 22,
+    fontWeight: "800"
+  },
+  lendingEmptyTitle: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "800",
+    marginBottom: 4
+  },
+  lendingEmptyBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center"
+  },
+  tradeCreateMobileCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 12,
+    marginBottom: 16,
+    padding: 18,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 1
+  },
+  tradeCreateKicker: {
+    color: theme.primary,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textTransform: "uppercase"
+  },
+  tradeCreateTitle: {
+    color: theme.onSurface,
+    fontSize: 20,
+    fontWeight: "900",
+    letterSpacing: -0.3
+  },
+  tradeCreateBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 19
+  },
+  tradeSupplierBadge: {
+    backgroundColor: theme.primary,
+    borderRadius: 14,
+    gap: 5,
+    padding: 16
+  },
+  tradeSupplierBadgeKicker: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textTransform: "uppercase"
+  },
+  tradeSupplierBadgeTitle: {
+    color: theme.onPrimary,
+    fontSize: 17,
+    fontWeight: "900"
+  },
+  tradeSupplierBadgeBody: {
+    color: "rgba(255,255,255,0.84)",
+    fontSize: 12,
+    lineHeight: 17
+  },
+  tradeCreateFieldRow: {
+    flexDirection: "row",
+    gap: 10
+  },
+  tradeToggleCard: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 12
+  },
+  tradeToggleCardActive: {
+    backgroundColor: theme.primaryContainer,
+    borderColor: theme.primary
+  },
+  tradeToggleTitle: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  tradeToggleBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: 2
+  },
+  tradeToggleState: {
+    color: theme.primary,
+    fontSize: 12,
+    fontWeight: "900"
+  },
+  tradeRiskMobileCard: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 12,
+    gap: 6,
+    padding: 14
+  },
+  tradeRiskMobileTitle: {
+    color: theme.onWarningContainer,
+    fontSize: 15,
+    fontWeight: "900"
+  },
+  tradeSuccessMobileCard: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.primaryContainer,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 10,
+    marginBottom: 16,
+    padding: 18,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 1
+  },
+  tradeSuccessMobileMark: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    height: 54,
+    justifyContent: "center",
+    width: 54
+  },
+  tradeSuccessMobileMarkText: {
+    color: theme.onPrimary,
+    fontSize: 26,
+    fontWeight: "900"
+  },
+  tradeSuccessMobileGrid: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%"
+  },
+  tradeSuccessMobileLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+    textTransform: "uppercase"
+  },
+  tradeSuccessMobileValue: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "900",
+    marginTop: 4
+  },
+  tradeSuccessMobileButton: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 999,
+    minHeight: 42,
+    justifyContent: "center",
+    paddingHorizontal: 18,
+    width: "100%"
+  },
+  tradeSuccessMobileButtonText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "900"
+  },
+  tradeInvoiceMobileCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 12,
+    marginBottom: 16,
+    padding: 18
+  },
+  tradeInvoicePreviewMobile: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    minHeight: 190,
+    overflow: "hidden",
+    padding: 18
+  },
+  tradeInvoicePaperMobile: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+    marginTop: 26,
+    padding: 18,
+    transform: [{ rotate: "-3deg" }]
+  },
+  tradeInvoicePaperKicker: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "900",
+    textTransform: "uppercase"
+  },
+  tradeInvoicePaperTitle: {
+    color: theme.onSurface,
+    fontSize: 16,
+    fontWeight: "900"
+  },
+  tradeInvoicePaperMeta: {
+    color: theme.primary,
+    fontSize: 20,
+    fontWeight: "900"
+  },
+  tradeInvoiceBreakdownMobile: {
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 12,
+    gap: 6,
+    padding: 14
+  },
+  tradeInvoiceAmountMobile: {
+    color: theme.onPrimaryContainer,
+    fontSize: 22,
+    fontWeight: "900"
+  },
+  walletActionClose: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    height: 30,
+    justifyContent: "center",
+    width: 30
+  },
+  walletActionCloseText: {
+    color: theme.onSurface,
+    fontSize: 12,
+    fontWeight: "800"
+  },
+  groupsCreateHero: {
+    backgroundColor: theme.primary,
+    borderRadius: 18,
+    flexDirection: "row",
+    gap: 14,
+    marginBottom: 14,
+    padding: 20,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.2,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 18,
+    elevation: 4
+  },
+  groupsCreateHeroDeco: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: 16,
+    height: 60,
+    justifyContent: "center",
+    width: 60
+  },
+  groupsCreateHeroDecoText: {
+    color: theme.onPrimary,
+    fontSize: 26,
+    fontWeight: "800"
+  },
+  groupsCreateHeroEyebrow: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8
+  },
+  groupsCreateHeroTitle: {
+    color: theme.onPrimary,
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    marginTop: 4
+  },
+  groupsCreateHeroBody: {
+    color: "rgba(255,255,255,0.88)",
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 12,
+    marginTop: 4
+  },
+  groupsCreateHeroCta: {
+    alignSelf: "flex-start",
+    backgroundColor: theme.onPrimary,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8
+  },
+  groupsCreateHeroCtaText: {
+    color: theme.primary,
+    fontSize: 12,
+    fontWeight: "800"
+  },
+  groupsCreateOpenHead: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 10
+  },
+  walletScreenHero: {
+    backgroundColor: theme.primary,
+    borderRadius: 24,
+    marginBottom: 16,
+    padding: 24,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.22,
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 24,
+    elevation: 6
+  },
+  walletScreenEyebrow: {
+    color: "rgba(255,255,255,0.82)",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.2
+  },
+  walletScreenAmount: {
+    color: theme.onPrimary,
+    fontSize: 42,
+    fontWeight: "800",
+    letterSpacing: -1.2,
+    marginBottom: 18,
+    marginTop: 6
+  },
+  walletScreenStats: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 14,
+    flexDirection: "row",
+    gap: 20,
+    marginBottom: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignSelf: "flex-start"
+  },
+  walletScreenStatsLabel: {
+    color: "rgba(255,255,255,0.78)",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8
+  },
+  walletScreenStatsValue: {
+    color: theme.onPrimary,
+    fontSize: 15,
+    fontWeight: "800",
+    marginTop: 2
+  },
+  walletScreenStatsDivider: {
+    backgroundColor: "rgba(255,255,255,0.22)",
+    height: 28,
+    width: 1
+  },
+  walletScreenActions: {
+    flexDirection: "row",
+    gap: 10
+  },
+  walletScreenActionPrimary: {
+    alignItems: "center",
+    backgroundColor: theme.onPrimary,
+    borderRadius: 999,
+    flex: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 16
+  },
+  walletScreenActionPrimaryText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  walletScreenActionGhost: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderRadius: 999,
+    flex: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 16
+  },
+  walletScreenActionGhostText: {
+    color: theme.onPrimary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  walletScreenActionIconPrimary: {
+    alignItems: "center",
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 999,
+    height: 22,
+    justifyContent: "center",
+    width: 22
+  },
+  walletScreenActionIconGhost: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.22)",
+    borderRadius: 999,
+    height: 22,
+    justifyContent: "center",
+    width: 22
+  },
+  walletScreenActionActive: {
+    borderColor: "rgba(255,255,255,0.6)",
+    borderWidth: 2
+  },
+  walletActionPanel: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 20,
+    marginBottom: 18,
+    padding: 20,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.08,
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 16,
+    elevation: 2
+  },
+  walletActionHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 12
+  },
+  walletAmountLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    marginBottom: 6
+  },
+  walletAmountInput: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 14
+  },
+  walletAmountCurrency: {
+    color: theme.onSurfaceVariant,
+    fontSize: 22,
+    fontWeight: "800"
+  },
+  walletAmountField: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 22,
+    fontWeight: "800",
+    paddingVertical: 12
+  },
+  walletQuickAmounts: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 12
+  },
+  walletQuickAmountPill: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 6
+  },
+  walletQuickAmountText: {
+    color: theme.onSurface,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  walletHistoryHeading: {
+    color: theme.onSurface,
+    fontSize: 16,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    marginBottom: 10,
+    marginTop: 8
+  },
+  walletHistoryRow: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 16,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 8,
+    padding: 14,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 1
+  },
+  walletHistoryTitle: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "700"
+  },
+  walletHistoryMeta: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 2
+  },
+  walletHistoryAmount: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "800"
+  },
+  walletHistoryAmountCredit: {
+    color: theme.primary
+  },
+  notifBell: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    height: 40,
+    justifyContent: "center",
+    position: "relative",
+    width: 40
+  },
+  notifBellIcon: {
+    color: theme.onSurface,
+    fontSize: 18
+  },
+  notifBellBadge: {
+    alignItems: "center",
+    backgroundColor: theme.danger,
+    borderColor: theme.surfaceContainerLowest,
+    borderRadius: 999,
+    borderWidth: 2,
+    height: 18,
+    justifyContent: "center",
+    minWidth: 18,
+    paddingHorizontal: 4,
+    position: "absolute",
+    right: -2,
+    top: -2
+  },
+  notifBellBadgeText: {
+    color: theme.onPrimary,
+    fontSize: 9,
+    fontWeight: "800"
+  },
+  notifPanel: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 18,
+    gap: 6,
+    marginBottom: 12,
+    padding: 10,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 20,
+    elevation: 4
+  },
+  notifPanelHead: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    paddingTop: 4
+  },
+  notifPanelTitle: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: -0.2
+  },
+  notifUnreadPill: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3
+  },
+  notifUnreadPillText: {
+    color: theme.onWarningContainer,
+    fontSize: 11,
+    fontWeight: "800"
+  },
+  notifEmpty: {
+    alignItems: "center",
+    padding: 20
+  },
+  notifEmptyIcon: {
+    fontSize: 32,
+    marginBottom: 6
+  },
+  notifEmptyTitle: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "800",
+    marginBottom: 3
+  },
+  notifEmptyBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    textAlign: "center"
+  },
+  notifRow: {
+    alignItems: "flex-start",
+    borderRadius: 12,
+    flexDirection: "row",
+    gap: 10,
+    padding: 10
+  },
+  notifRowUnread: {
+    backgroundColor: theme.surfaceContainerLow
+  },
+  notifRowTitle: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  notifRowBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2
+  },
+  notifRowTime: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    marginTop: 4
+  },
+  notifRowDot: {
+    backgroundColor: theme.danger,
+    borderRadius: 4,
+    height: 8,
+    marginTop: 6,
+    width: 8
+  },
+  settingsMetaRow: {
+    flexDirection: "row",
+    gap: 12
+  },
+  settingsMetaLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    marginBottom: 2
+  },
+  settingsMetaValue: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  settingsToggleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    paddingVertical: 6
+  },
+  settingsToggleLabel: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "700"
+  },
+  settingsToggleHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 1
+  },
+  settingsSwitch: {
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 999,
+    height: 28,
+    padding: 3,
+    width: 48
+  },
+  settingsSwitchOn: {
+    backgroundColor: theme.primary
+  },
+  settingsSwitchThumb: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 999,
+    height: 22,
+    width: 22
+  },
+  settingsSwitchThumbOn: {
+    alignSelf: "flex-end"
+  },
+  settingsSignOut: {
+    alignItems: "center",
+    backgroundColor: theme.dangerContainer,
+    borderRadius: 999,
+    marginBottom: 16,
+    minHeight: 48,
+    justifyContent: "center"
+  },
+  settingsSignOutText: {
+    color: theme.onDangerContainer,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  settingsLinkRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    paddingVertical: 10
+  },
+  settingsLinkIcon: {
+    fontSize: 18,
+    width: 26,
+    textAlign: "center"
+  },
+  settingsLinkChevron: {
+    color: theme.onSurfaceVariant,
+    fontSize: 22,
+    fontWeight: "800"
+  },
+  supportReportLink: {
+    marginBottom: 12,
+    marginTop: 2
+  },
+  supportReportLinkText: {
+    color: theme.primary,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  invoiceScanCard: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 16,
+    borderStyle: "dashed",
+    borderWidth: 2,
+    gap: 4,
+    marginBottom: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 28
+  },
+  invoiceScanIcon: {
+    fontSize: 32
+  },
+  invoiceScanTitle: {
+    color: theme.onSurface,
+    fontSize: 16,
+    fontWeight: "800"
+  },
+  invoiceScanHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    textAlign: "center"
+  },
+  invoiceItemRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 8
+  },
+  invoiceAmountInput: {
+    width: 110
+  },
+  invoiceItemRemove: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 8,
+    height: 36,
+    justifyContent: "center",
+    width: 36
+  },
+  invoiceItemRemoveText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  invoiceAddItem: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800",
+    marginBottom: 8,
+    marginTop: 2
+  },
+  invoiceDoc: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 18,
+    marginBottom: 16,
+    padding: 20,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 20,
+    elevation: 3
+  },
+  invoiceDocHead: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    marginBottom: 16
+  },
+  invoiceDocBrand: {
+    color: theme.onSurface,
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: -0.3
+  },
+  invoiceDocSub: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 2
+  },
+  invoiceDocBadge: {
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5
+  },
+  invoiceDocBadgeText: {
+    color: theme.onPrimary,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 1
+  },
+  invoiceDocMeta: {
+    borderColor: theme.outlineVariant,
+    borderBottomWidth: 1,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 14,
+    paddingVertical: 12
+  },
+  invoiceDocMetaLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 3
+  },
+  invoiceDocMetaValue: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "700"
+  },
+  invoiceDocMetaSmall: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    marginTop: 1
+  },
+  invoiceDocItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8
+  },
+  invoiceDocItemDesc: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 14
+  },
+  invoiceDocItemAmount: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "700"
+  },
+  invoiceDocTotal: {
+    alignItems: "center",
+    borderColor: theme.onSurface,
+    borderTopWidth: 2,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 6,
+    paddingTop: 12
+  },
+  invoiceDocTotalLabel: {
+    color: theme.onSurface,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.4
+  },
+  invoiceDocTotalValue: {
+    color: theme.onSurface,
+    fontSize: 24,
+    fontWeight: "800",
+    letterSpacing: -0.4
+  },
+  invoiceDocNote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontStyle: "italic",
+    marginTop: 14
+  },
+  invoiceSendButton: {
+    alignItems: "center",
+    backgroundColor: "#1f8a3f",
+    borderRadius: 999,
+    justifyContent: "center",
+    minHeight: 52,
+    paddingHorizontal: 20
+  },
+  invoiceSendButtonText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "800"
+  },
+  invoiceSendHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 8,
+    textAlign: "center"
+  },
+  invoiceTypeToggle: {
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    flexDirection: "row",
+    marginBottom: 14,
+    padding: 4
+  },
+  invoiceTypePill: {
+    alignItems: "center",
+    borderRadius: 999,
+    flex: 1,
+    paddingVertical: 9
+  },
+  invoiceTypePillActive: {
+    backgroundColor: theme.surfaceContainerLowest,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 1
+  },
+  invoiceTypePillText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  invoiceTypePillTextActive: {
+    color: theme.primary,
+    fontWeight: "800"
+  },
+  invoiceCapturePreview: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 16,
+    marginBottom: 14,
+    padding: 12,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 1
+  },
+  invoiceCaptureImage: {
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 12,
+    height: 200,
+    marginBottom: 10,
+    width: "100%"
+  },
+  invoiceCaptureActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 12
+  },
+  invoiceCaptureAction: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 999,
+    flex: 1,
+    paddingVertical: 10
+  },
+  invoiceCaptureActionText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  invoiceScanPrimary: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    flex: 2,
+    justifyContent: "center",
+    paddingVertical: 12
+  },
+  invoiceScanPrimaryText: {
+    color: theme.onPrimary,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  invoiceScanSecondary: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 999,
+    flex: 1,
+    justifyContent: "center",
+    paddingVertical: 12
+  },
+  invoiceScanSecondaryText: {
+    color: theme.primary,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  invoicePartialCard: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 16,
+    marginBottom: 14,
+    padding: 16
+  },
+  invoicePartialTitle: {
+    color: theme.onWarningContainer,
+    fontSize: 14,
+    fontWeight: "800",
+    marginBottom: 4
+  },
+  invoicePartialBody: {
+    color: theme.onWarningContainer,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 12
+  },
+  invoicePartialButton: {
+    alignItems: "center",
+    backgroundColor: theme.warning,
+    borderRadius: 999,
+    paddingVertical: 12
+  },
+  invoicePartialButtonText: {
+    color: theme.onWarning,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  invoiceSecondarySend: {
+    alignItems: "center",
+    paddingVertical: 10
+  },
+  invoiceSecondarySendText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  groupReqChipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8
+  },
+  groupReqChip: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  groupReqChipRequired: {
+    backgroundColor: theme.warningContainer
+  },
+  groupReqChipDone: {
+    backgroundColor: theme.successContainer
+  },
+  groupReqChipText: {
+    fontSize: 12,
+    fontWeight: "800"
+  },
+  groupDetailMetaGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12
+  },
+  groupDetailMetaCell: {
+    flexBasis: "45%",
+    flexGrow: 1
   },
   mobileTabText: {
     color: theme.onSurfaceVariant,
@@ -5842,6 +9104,68 @@ const styles = StyleSheet.create({
   groupFilterChipTextActive: {
     color: theme.onPrimary
   },
+  groupSearchField: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+    paddingHorizontal: 14
+  },
+  groupSearchIcon: {
+    color: theme.onSurfaceVariant,
+    fontSize: 18
+  },
+  groupSearchInput: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 12
+  },
+  groupFilterLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    marginBottom: 6,
+    marginTop: 4
+  },
+  groupFilterTray: {
+    marginBottom: 10,
+    marginHorizontal: -20
+  },
+  groupFilterTrayContent: {
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 4,
+    marginHorizontal: 20,
+    padding: 4
+  },
+  groupSegPill: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 6
+  },
+  groupSegPillActive: {
+    backgroundColor: theme.surfaceContainerLowest,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 1
+  },
+  groupSegPillText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  groupSegPillTextActive: {
+    color: theme.primary,
+    fontWeight: "800"
+  },
   groupButton: {
     alignItems: "center",
     backgroundColor: theme.surfaceContainerLowest,
@@ -6081,6 +9405,129 @@ const styles = StyleSheet.create({
   passwordInput: {
     paddingRight: 64
   },
+  dateFieldTrigger: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 14,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 52,
+    paddingHorizontal: 16
+  },
+  dateFieldValue: {
+    color: theme.onSurface,
+    fontSize: 16
+  },
+  dateFieldPlaceholder: {
+    color: theme.outline,
+    fontSize: 16
+  },
+  dateFieldIcon: {
+    fontSize: 18
+  },
+  dateModalBackdrop: {
+    alignItems: "center",
+    backgroundColor: "rgba(11,31,51,0.45)",
+    flex: 1,
+    justifyContent: "center",
+    padding: 24
+  },
+  dateModalCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 20,
+    padding: 18,
+    width: "100%",
+    maxWidth: 360,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.24,
+    shadowOffset: { width: 0, height: 12 },
+    shadowRadius: 28,
+    elevation: 8
+  },
+  dateModalHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 12
+  },
+  dateModalTitle: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "800",
+    textAlign: "center"
+  },
+  dateNavButton: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 999,
+    height: 32,
+    justifyContent: "center",
+    width: 32
+  },
+  dateNavText: {
+    color: theme.primary,
+    fontSize: 16,
+    fontWeight: "800"
+  },
+  dateWeekRow: {
+    flexDirection: "row",
+    marginBottom: 6
+  },
+  dateWeekLabel: {
+    color: theme.onSurfaceVariant,
+    flex: 1,
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center"
+  },
+  dateGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap"
+  },
+  dateCell: {
+    alignItems: "center",
+    aspectRatio: 1,
+    justifyContent: "center",
+    width: `${100 / 7}%`
+  },
+  dateCellSelected: {
+    backgroundColor: theme.primary,
+    borderRadius: 999
+  },
+  dateCellText: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  dateCellTextSelected: {
+    color: theme.onPrimary,
+    fontWeight: "800"
+  },
+  dateCellDisabled: {
+    color: theme.outlineVariant
+  },
+  dateCellToday: {
+    color: theme.primary,
+    fontWeight: "800"
+  },
+  dateModalFooter: {
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "flex-end",
+    marginTop: 12
+  },
+  dateFooterButton: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 8
+  },
+  dateFooterButtonText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
   passwordToggle: {
     position: "absolute",
     right: 4,
@@ -6153,5 +9600,81 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     lineHeight: 22,
     marginTop: 2
-  }
+  },
+  // Simplified invoice/customer tracking styles
+  invoiceCustomerRow: {
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.outlineVariant,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  invoiceCustomerName: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: theme.onSurface,
+  },
+  invoiceCustomerPhone: {
+    fontSize: 13,
+    color: theme.onSurfaceVariant,
+    marginTop: 2,
+  },
+  invoiceCustomerArrow: {
+    fontSize: 18,
+    color: theme.primary,
+    marginLeft: 12,
+  },
+  invoiceNewButton: {
+    margin: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: theme.primary,
+    alignItems: "center",
+  },
+  invoiceNewButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.primary,
+  },
+  invoiceActionRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 16,
+  },
+  invoiceActionButton: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: theme.primary,
+    alignItems: "center",
+  },
+  invoiceActionButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.onPrimary,
+  },
+  invoiceActionSecondary: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.outline,
+    alignItems: "center",
+  },
+  invoiceActionSecondaryText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.onSurface,
+  },
+  invoiceCancelLink: {
+    fontSize: 13,
+    color: theme.primary,
+    textDecorationLine: "underline",
+    textAlign: "center",
+  },
 });

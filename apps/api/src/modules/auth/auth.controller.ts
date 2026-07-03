@@ -2,9 +2,11 @@ import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
 import { ok } from "../../common/api-response";
 import { AuthenticatedRequest, AuthGuard } from "./auth.guard";
 import { AuthService } from "./auth.service";
+import { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
+import { ResetPasswordDto } from "./dto/reset-password.dto";
 import { VerifyEmailDto } from "./dto/verify-email.dto";
 import { VerifyPhoneDto } from "./dto/verify-phone.dto";
 
@@ -35,6 +37,16 @@ export class AuthController {
   @Post("verify-phone")
   async verifyPhone(@Body() body: VerifyPhoneDto) {
     return ok(await this.authService.verifyPhone(body));
+  }
+
+  @Post("forgot-password")
+  async forgotPassword(@Body() body: ForgotPasswordDto) {
+    return ok(await this.authService.forgotPassword(body));
+  }
+
+  @Post("reset-password")
+  async resetPassword(@Body() body: ResetPasswordDto) {
+    return ok(await this.authService.resetPassword(body));
   }
 
   @Get("me")

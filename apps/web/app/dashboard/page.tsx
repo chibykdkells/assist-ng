@@ -4,17 +4,9 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AssistScoreResponse, WalletResponse, WalletTransactionsListResponse } from "@assist/shared";
 import { AppShell } from "../components/app-shell";
+import { accountTypeFromRole, type AccountType } from "../lib/account-type";
 import { createWallet, getMyAssistScore, getWallet, getWalletTransactions } from "../lib/api";
 import { useSession } from "../lib/session";
-
-type AccountType = "INDIVIDUAL" | "BUSINESS" | "COOPERATIVE";
-
-function readStoredAccountType(): AccountType {
-  if (typeof window === "undefined") return "INDIVIDUAL";
-  const raw = window.localStorage.getItem("assist.signup.accountType");
-  if (raw === "BUSINESS" || raw === "COOPERATIVE" || raw === "INDIVIDUAL") return raw;
-  return "INDIVIDUAL";
-}
 
 function CreateWalletCard({ onCreated }: { onCreated: (wallet: WalletResponse) => void }) {
   const { session } = useSession();
@@ -133,11 +125,7 @@ export default function DashboardPage() {
   const [transactions, setTransactions] = useState<WalletTransactionsListResponse>({ transactions: [] });
   const [score, setScore] = useState<AssistScoreResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [accountType, setAccountType] = useState<AccountType>("INDIVIDUAL");
-
-  useEffect(() => {
-    setAccountType(readStoredAccountType());
-  }, []);
+  const accountType = accountTypeFromRole(session?.user.role);
 
   useEffect(() => {
     if (!session) return;
@@ -157,12 +145,75 @@ export default function DashboardPage() {
 
   const hasWallet = Boolean(wallet?.wallet);
   const balance = wallet?.wallet?.balance ?? 0;
-  const lendingHref = "/agreements";
-  const lendingLabel = accountType === "BUSINESS" ? "Trade Agreements" : "Personal Lending";
+
+  const greeting = (() => {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
+  })();
+  const firstName = session?.user.firstName ?? "";
+  const trustScore = score?.score.score ?? null;
+  const trustLow = trustScore !== null && trustScore < 40;
+  const trustHigh = trustScore !== null && trustScore >= 70;
+
+  // Per-account quick-view tiles: individuals see their savings/lending
+  // circle, businesses see trade surfaces, cooperatives see community tools.
+  const quickTiles: { href: string; icon: string; label: string; body: string; cta: string }[] =
+    accountType === "BUSINESS"
+      ? [
+          { href: "/trade-credit", icon: "▤", label: "Trade Credit", body: "Supply goods on credit, scored against the buyer's ATS.", cta: "Open →" },
+          { href: "/agreements", icon: "↔", label: "Trade Agreements", body: "Propose and manage trade agreements.", cta: "Open →" },
+          { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
+        ]
+      : accountType === "COOPERATIVE"
+      ? [
+          { href: "/cooperatives", icon: "◈", label: "Cooperatives", body: "Manage your society, members, and governance.", cta: "Open →" },
+          { href: "/groups", icon: "◉", label: "Contribution Circles", body: "Run transparent contribution cycles for members.", cta: "Open →" },
+          { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
+        ]
+      : [
+          { href: "/agreements", icon: "↔", label: "Personal Lending", body: "Lend or borrow between people you trust.", cta: "Open →" },
+          { href: "/groups", icon: "◉", label: "Groups", body: "Save together — esusu, occasions, shared goals.", cta: "Open →" },
+          { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
+        ];
+
+  const subtitleByType: Record<AccountType, string> = {
+    INDIVIDUAL: "Your financial trust dashboard at a glance.",
+    BUSINESS: "Your trade and receivables at a glance.",
+    COOPERATIVE: "Your cooperative's health at a glance.",
+  };
 
   return (
-    <AppShell title={`Welcome, ${session?.user.firstName ?? ""}`} subtitle="Your financial trust dashboard at a glance.">
+    <AppShell title={`${greeting}, ${firstName}`} subtitle={subtitleByType[accountType]}>
       {error ? <p className="form-error">{error}</p> : null}
+
+      {!hasWallet ? (
+        <div className="alert-banner info">
+          <span aria-hidden="true" className="alert-banner-icon">i</span>
+          <div className="alert-banner-body">
+            <strong>Complete your wallet setup</strong>
+            <p>Your wallet powers contributions, lending repayments, and payouts. It takes a minute.</p>
+          </div>
+        </div>
+      ) : trustLow ? (
+        <div className="alert-banner">
+          <span aria-hidden="true" className="alert-banner-icon">⚠</span>
+          <div className="alert-banner-body">
+            <strong>Your Trust Score is below 40</strong>
+            <p>Complete the next verification level and make contributions on time to raise it.</p>
+          </div>
+          <Link className="alert-banner-action" href="/trust">View steps</Link>
+        </div>
+      ) : trustHigh ? (
+        <div className="alert-banner success">
+          <span aria-hidden="true" className="alert-banner-icon">✓</span>
+          <div className="alert-banner-body">
+            <strong>You're building strong trust</strong>
+            <p>Your ATS is {trustScore} / 100. Keep contributions on time to stay above 70.</p>
+          </div>
+        </div>
+      ) : null}
 
       {hasWallet ? (
         <div className="pp-card-hero">
@@ -201,23 +252,14 @@ export default function DashboardPage() {
             </span>
           </Link>
 
-          <Link className="dashboard-quick-card" href={lendingHref}>
-            <span className="dashboard-quick-icon">↔</span>
-            <span className="dashboard-quick-eyebrow">{lendingLabel}</span>
-            <span className="dashboard-quick-body">
-              {accountType === "BUSINESS"
-                ? "Propose and manage trade agreements."
-                : "Lend or borrow between people you trust."}
-            </span>
-            <span className="dashboard-quick-cta">Open →</span>
-          </Link>
-
-          <Link className="dashboard-quick-card" href="/reports">
-            <span className="dashboard-quick-icon">!</span>
-            <span className="dashboard-quick-eyebrow">My Reports</span>
-            <span className="dashboard-quick-body">File or follow up on a complaint.</span>
-            <span className="dashboard-quick-cta">Go to reports →</span>
-          </Link>
+          {quickTiles.map((tile) => (
+            <Link className="dashboard-quick-card" href={tile.href} key={tile.href}>
+              <span className="dashboard-quick-icon">{tile.icon}</span>
+              <span className="dashboard-quick-eyebrow">{tile.label}</span>
+              <span className="dashboard-quick-body">{tile.body}</span>
+              <span className="dashboard-quick-cta">{tile.cta}</span>
+            </Link>
+          ))}
         </div>
       </div>
 

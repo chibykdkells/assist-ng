@@ -4,17 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { GroupsListResponse } from "@assist/shared";
 import { AppShell } from "../components/app-shell";
+import { accountTypeFromRole } from "../lib/account-type";
 import { listGroups } from "../lib/api";
 import { useSession } from "../lib/session";
-
-type AccountType = "INDIVIDUAL" | "BUSINESS" | "COOPERATIVE";
-
-function readStoredAccountType(): AccountType {
-  if (typeof window === "undefined") return "INDIVIDUAL";
-  const raw = window.localStorage.getItem("assist.signup.accountType");
-  if (raw === "BUSINESS" || raw === "COOPERATIVE" || raw === "INDIVIDUAL") return raw;
-  return "INDIVIDUAL";
-}
 
 function statusTone(status: string) {
   switch (status) {
@@ -34,11 +26,7 @@ export default function GroupsPage() {
   const { session } = useSession();
   const [groups, setGroups] = useState<GroupsListResponse>({ groups: [] });
   const [error, setError] = useState<string | null>(null);
-  const [accountType, setAccountType] = useState<AccountType>("INDIVIDUAL");
-
-  useEffect(() => {
-    setAccountType(readStoredAccountType());
-  }, []);
+  const accountType = accountTypeFromRole(session?.user.role);
 
   useEffect(() => {
     if (!session) return;

@@ -215,6 +215,32 @@ export async function verifyPhone(phone: string, otp: string) {
   return body.data;
 }
 
+export async function forgotPassword(email: string) {
+  const response = await fetch(`${apiBaseUrl}/auth/forgot-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email })
+  });
+  const body = (await response.json()) as ApiEnvelope<{ nextStep: string; message: string }>;
+  if (!response.ok || body.error) {
+    throw new Error(body.error?.message ?? "Unable to request a password reset.");
+  }
+  return body.data;
+}
+
+export async function resetPassword(email: string, token: string, newPassword: string) {
+  const response = await fetch(`${apiBaseUrl}/auth/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, token, newPassword })
+  });
+  const body = (await response.json()) as ApiEnvelope<{ nextStep: string; message: string }>;
+  if (!response.ok || body.error) {
+    throw new Error(body.error?.message ?? "Unable to reset password.");
+  }
+  return body.data;
+}
+
 export type AdminOverview = {
   message: string;
   metrics: {

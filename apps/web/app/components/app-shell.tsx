@@ -2,19 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { NotificationsListResponse, PublicNotification } from "@assist/shared";
+import { accountTypeFromRole, type AccountType } from "../lib/account-type";
+import { getNotifications, markNotificationRead } from "../lib/api";
 import { useRequireSession, useSession } from "../lib/session";
 
-type NavItem = { href: string; label: string; icon: string };
+type NavItem = { href: string; label: string; icon: string; tone: NavTone };
 type NavSection = { title: string; items: NavItem[] };
-type AccountType = "INDIVIDUAL" | "BUSINESS" | "COOPERATIVE";
+type NavTone = "software" | "deposit" | "food" | "office" | "health" | "utilities" | "transport" | "neutral";
 
 const baseSection: NavSection = {
   title: "Overview",
   items: [
-    { href: "/dashboard", label: "Home", icon: "⌂" },
-    { href: "/wallet", label: "Wallet", icon: "₦" },
-    { href: "/trust", label: "Trust Score", icon: "✓" },
+    { href: "/dashboard", label: "Home", icon: "⌂", tone: "software" },
+    { href: "/wallet", label: "Wallet", icon: "₦", tone: "health" },
+    { href: "/trust", label: "Trust Score", icon: "✓", tone: "office" },
   ],
 };
 
@@ -24,13 +27,13 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
     {
       title: "Network",
       items: [
-        { href: "/groups", label: "Groups", icon: "◉" },
-        { href: "/agreements", label: "Personal Lending", icon: "↔" },
+        { href: "/groups", label: "Groups", icon: "◉", tone: "food" },
+        { href: "/agreements", label: "Personal Lending", icon: "↔", tone: "office" },
       ],
     },
     {
       title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!" }],
+      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
     },
   ],
   BUSINESS: [
@@ -38,13 +41,14 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
     {
       title: "Trade",
       items: [
-        { href: "/trade-credit", label: "Trade Credit", icon: "▤" },
-        { href: "/agreements", label: "Trade Agreements", icon: "↔" },
+        { href: "/send-invoice", label: "Send Invoice", icon: "🧾", tone: "software" },
+        { href: "/trade-credit", label: "Trade Credit", icon: "▤", tone: "utilities" },
+        { href: "/agreements", label: "Trade Agreements", icon: "↔", tone: "office" },
       ],
     },
     {
       title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!" }],
+      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
     },
   ],
   COOPERATIVE: [
@@ -52,29 +56,147 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
     {
       title: "Community",
       items: [
-        { href: "/cooperatives", label: "Cooperatives", icon: "◈" },
-        { href: "/groups", label: "Groups", icon: "◉" },
+        { href: "/cooperatives", label: "Cooperatives", icon: "◈", tone: "office" },
+        { href: "/groups", label: "Contribution Circles", icon: "◉", tone: "food" },
       ],
     },
     {
       title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!" }],
+      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
     },
   ],
 };
 
 const adminSection: NavSection = {
   title: "Administration",
-  items: [{ href: "/admin", label: "Admin Oversight", icon: "★" }],
+  items: [{ href: "/admin", label: "Admin Oversight", icon: "★", tone: "food" }],
 };
 
-function readStoredAccountType(): AccountType {
-  if (typeof window === "undefined") return "INDIVIDUAL";
-  const raw = window.localStorage.getItem("assist.signup.accountType");
-  if (raw === "BUSINESS" || raw === "COOPERATIVE" || raw === "INDIVIDUAL") {
-    return raw;
+function notificationTone(type: string): "info" | "warning" | "success" | "danger" {
+  const t = type.toUpperCase();
+  if (t.includes("DEFAULT") || t.includes("OVERDUE") || t.includes("RECOVERY") || t.includes("FRAUD")) return "danger";
+  if (t.includes("REMIND") || t.includes("PENDING") || t.includes("DUE") || t.includes("REVIEW")) return "warning";
+  if (t.includes("PAID") || t.includes("VERIFIED") || t.includes("COMPLETED") || t.includes("APPROVED")) return "success";
+  return "info";
+}
+
+function notificationIcon(tone: "info" | "warning" | "success" | "danger") {
+  return { info: "i", warning: "⚠", success: "✓", danger: "!" }[tone];
+}
+
+function NotificationBell({ accessToken }: { accessToken: string }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<NotificationsListResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  async function reload() {
+    try {
+      const next = await getNotifications(accessToken, { take: 10 });
+      setData(next);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed to load notifications.");
+    }
   }
-  return "INDIVIDUAL";
+
+  useEffect(() => {
+    reload();
+    const interval = window.setInterval(reload, 60_000);
+    return () => window.clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocClick(event: MouseEvent) {
+      if (!containerRef.current) return;
+      if (!containerRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onEsc(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
+  async function onMarkRead(notification: PublicNotification) {
+    if (notification.readAt) return;
+    setBusyId(notification.id);
+    try {
+      await markNotificationRead(accessToken, notification.id);
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Failed to mark read.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const unread = data?.unreadCount ?? 0;
+
+  return (
+    <div className="notification-bell-wrap" ref={containerRef}>
+      <button
+        aria-label={`Notifications, ${unread} unread`}
+        className={`notification-bell${unread > 0 ? " has-unread" : ""}`}
+        onClick={() => setOpen((current) => !current)}
+        type="button"
+      >
+        <span aria-hidden="true">🔔</span>
+        {unread > 0 ? <span className="notification-bell-badge">{unread > 9 ? "9+" : unread}</span> : null}
+      </button>
+      {open ? (
+        <div className="notification-panel" role="dialog" aria-label="Notifications">
+          <div className="notification-panel-head">
+            <strong>Notifications</strong>
+            {unread > 0 ? <span className="pill warning">{unread} unread</span> : null}
+          </div>
+          {error ? <p className="form-error" style={{ margin: "0 16px 12px" }}>{error}</p> : null}
+          {!data ? (
+            <div className="notification-panel-empty">Loading…</div>
+          ) : data.notifications.length === 0 ? (
+            <div className="notification-panel-empty">
+              <div className="notification-panel-empty-icon">🔕</div>
+              <strong>You're all caught up</strong>
+              <p>New notifications will appear here.</p>
+            </div>
+          ) : (
+            <div className="notification-panel-list">
+              {data.notifications.map((notification) => {
+                const tone = notificationTone(notification.type);
+                const icon = notificationIcon(tone);
+                const isUnread = !notification.readAt;
+                return (
+                  <button
+                    className={`notification-row${isUnread ? " unread" : ""}`}
+                    disabled={busyId === notification.id}
+                    key={notification.id}
+                    onClick={() => onMarkRead(notification)}
+                    type="button"
+                  >
+                    <span className={`cat-badge ${tone === "info" ? "software" : tone === "warning" ? "food" : tone === "success" ? "health" : "transport"}`}>
+                      {icon}
+                    </span>
+                    <span className="notification-row-body">
+                      <strong>{notification.title || notification.type}</strong>
+                      {notification.body ? <small>{notification.body}</small> : null}
+                      <time>{new Date(notification.createdAt).toLocaleString()}</time>
+                    </span>
+                    {isUnread ? <span className="notification-row-dot" aria-label="Unread" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function AppShell({
@@ -91,13 +213,10 @@ export function AppShell({
   const { session, status } = useRequireSession();
   const { signOut } = useSession();
   const pathname = usePathname();
-  const [accountType, setAccountType] = useState<AccountType>("INDIVIDUAL");
 
-  // Account type lives in localStorage from the signup flow. Read it client-side
-  // only to avoid hydration mismatch.
-  useEffect(() => {
-    setAccountType(readStoredAccountType());
-  }, []);
+  // Account type is derived from the server-persisted user role — the source
+  // of truth set at registration.
+  const accountType = accountTypeFromRole(session?.user.role);
 
   if (status === "loading" || !session) {
     return (
@@ -135,7 +254,7 @@ export function AppShell({
                   href={item.href}
                   className={`app-nav-link${pathname?.startsWith(item.href) ? " active" : ""}`}
                 >
-                  <span aria-hidden="true">{item.icon}</span>
+                  <span aria-hidden="true" className={`cat-badge ${item.tone} app-nav-badge`}>{item.icon}</span>
                   {item.label}
                 </Link>
               ))}
@@ -150,7 +269,7 @@ export function AppShell({
                   href={item.href}
                   className={`app-nav-link${pathname?.startsWith(item.href) ? " active" : ""}`}
                 >
-                  <span aria-hidden="true">{item.icon}</span>
+                  <span aria-hidden="true" className={`cat-badge ${item.tone} app-nav-badge`}>{item.icon}</span>
                   {item.label}
                 </Link>
               ))}
@@ -180,7 +299,10 @@ export function AppShell({
             <h1 className="app-main-title">{title}</h1>
             {subtitle ? <p className="app-main-subtitle">{subtitle}</p> : null}
           </div>
-          {actions ? <div>{actions}</div> : null}
+          <div className="app-main-header-tools">
+            {actions ? <div>{actions}</div> : null}
+            <NotificationBell accessToken={session.tokens.accessToken} />
+          </div>
         </header>
         {children}
       </section>

@@ -47,6 +47,13 @@ export class UsersService {
     });
   }
 
+  updatePassword(id: string, passwordHash: string) {
+    return this.prisma.user.update({
+      where: { id },
+      data: { passwordHash }
+    });
+  }
+
   async markEmailVerified(email: string) {
     const user = await this.prisma.user.findUnique({
       where: { email }

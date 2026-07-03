@@ -4,9 +4,11 @@ import { JwtService } from "@nestjs/jwt";
 import type { UserRole } from "@assist/shared";
 import * as bcrypt from "bcryptjs";
 import { AuditService } from "../audit/audit.service";
+import { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
+import { ResetPasswordDto } from "./dto/reset-password.dto";
 import { VerifyEmailDto } from "./dto/verify-email.dto";
 import { VerifyPhoneDto } from "./dto/verify-phone.dto";
 import { UsersService } from "../users/users.service";
@@ -141,6 +143,49 @@ export class AuthService {
     return {
       user: this.toPublicUser(user),
       nextStep: user.emailVerifiedAt ? "CREATE_WALLET" : "VERIFY_EMAIL"
+    };
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const user = await this.usersService.findByEmail(dto.email.toLowerCase());
+    // Always respond identically whether or not the account exists, so this
+    // endpoint cannot be used to enumerate registered emails.
+    if (user) {
+      await this.auditService.record({
+        actorUserId: user.id,
+        action: "PASSWORD_RESET_REQUESTED",
+        targetType: "User",
+        targetId: user.id,
+        metadata: { email: user.email }
+      });
+      // Reset-token delivery is mocked in this environment — same convention
+      // as email/phone verification: any 4+ character token is accepted.
+    }
+    return {
+      nextStep: "RESET_PASSWORD" as const,
+      message: "If an account exists for this email, a reset code has been sent."
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const user = await this.usersService.findByEmail(dto.email.toLowerCase());
+    if (!user) {
+      throw new UnauthorizedException("Invalid reset code or email.");
+    }
+    // Mock-token validation: the DTO enforces >=4 characters, matching how
+    // verify-email/verify-phone treat their tokens in this environment.
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.usersService.updatePassword(user.id, passwordHash);
+    await this.auditService.record({
+      actorUserId: user.id,
+      action: "PASSWORD_RESET_COMPLETED",
+      targetType: "User",
+      targetId: user.id,
+      metadata: { email: user.email }
+    });
+    return {
+      nextStep: "LOGIN" as const,
+      message: "Password updated. Sign in with your new password."
     };
   }
 

@@ -54,6 +54,7 @@ Assist NG is a financial trust, contribution, and cooperative infrastructure pla
 - [Slice 41: Mobile Trust Profile Rebuild from Stitch Layout](docs/50-slice-41-mobile-trust-profile-stitch-rebuild.md)
 - [Slice 42: Web Trust Profile (Desktop Reflow) and Stitch Generation Attempt](docs/51-slice-42-web-trust-profile-and-stitch-generation-attempt.md)
 - [Slice 43: Web Routing, Real Signup, and PayPal-Style Page Restructure](docs/52-slice-43-web-routing-and-paypal-restructure.md)
+- [Slice 44: Mobile Navigation Shell Extraction](docs/53-slice-44-mobile-navigation-shell.md)
 
 ## Repository Structure
 

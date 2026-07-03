@@ -661,7 +661,22 @@ Slice 43 (web routing + real signup + PayPal-style page restructure) has been ad
 - Checks passed: full workspace typecheck. All new routes (/signin, /signup, /dashboard) return HTTP 200 from the live dev server. Login API confirmed still working against the admin account.
 - Mobile (5,000-line App.tsx monolith) deliberately NOT touched in this slice — combining web + mobile restructure would have been too big to land safely. Mobile gets the same treatment in the next slice (React Navigation + per-screen split + PayPal aesthetic).
 
-Next slice not yet chosen.
+Slice 44 (mobile navigation shell extraction) has been started — see [docs/53-slice-44-mobile-navigation-shell.md](docs/53-slice-44-mobile-navigation-shell.md).
+
+- Started the mobile restructure that was explicitly deferred after Slice 43.
+- Added `apps/mobile/src/navigation.tsx` with `MobileTabBar`, `MobileOverflowMenu`, navigation types, and shared badge styling.
+- Added `apps/mobile/src/theme.ts` and `apps/mobile/src/screens/utility-screens.tsx`.
+- Added `apps/mobile/src/screens/wallet-screen.tsx` and switched the Wallet tab to the extracted component.
+- Rewired `apps/mobile/App.tsx` to use the extracted shell components while preserving current role-based navigation behavior.
+- Rewired Settings and Support to render from extracted screen components.
+- Applied the supplied Create Trade Agreement structure to the trade-credit flow while preserving Assist NG brand assets/tokens: web `/trade-credit` now has a business create-agreement workspace with buyer lookup, terms, trust/risk cards, and consent footer; mobile trade credit now starts with a branded New Trade Agreement card.
+- Continued from the agreement-success and invoice-review screenshots: added web executed-agreement confirmation, web digital invoice review panel, and matching mobile agreement-generated/invoice-review cards.
+- Checks passed again after the success/invoice additions: mobile typecheck and full root workspace typecheck.
+- Kept the screen branches in `App.tsx` for now; the next step is extracting screens one at a time, beginning with Home/dashboard and Wallet.
+- Checks passed: mobile typecheck from `apps/mobile`, full root workspace typecheck.
+- Metro root is responding on port `8081`; full Android bundle fetch timed out in the tool window, so Expo Go reload remains the final visual verification step.
+
+Next slice: continue mobile screen extraction and PayPal-style mobile layout cleanup, starting with Home/dashboard and Wallet.
 
 ## Latest Slice Notes
 

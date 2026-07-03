@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { roleForAccountType, type AccountType } from "../lib/account-type";
 import { registerAccount, verifyEmail, verifyPhone } from "../lib/api";
 import { useSession } from "../lib/session";
 
 type Step = "type" | "form" | "verify" | "done";
-type AccountType = "INDIVIDUAL" | "BUSINESS" | "COOPERATIVE";
 
 const ACCOUNT_TYPES: {
   value: AccountType;
@@ -34,6 +34,29 @@ const ACCOUNT_TYPES: {
     description: "Manage contribution circles and community-based lending with full transparency.",
   },
 ];
+
+const SIGNUP_STEPS: { id: Step; label: string }[] = [
+  { id: "type", label: "Account type" },
+  { id: "form", label: "Your details" },
+  { id: "verify", label: "Verify" },
+];
+
+function SignupStepIndicator({ current }: { current: Step }) {
+  const currentIndex = current === "done" ? SIGNUP_STEPS.length : SIGNUP_STEPS.findIndex((s) => s.id === current);
+  return (
+    <ol aria-label="Signup progress" className="signup-steps">
+      {SIGNUP_STEPS.map((stepDef, index) => {
+        const state = index < currentIndex ? "done" : index === currentIndex ? "active" : "upcoming";
+        return (
+          <li aria-current={state === "active" ? "step" : undefined} className={`signup-step ${state}`} key={stepDef.id}>
+            <span className="signup-step-dot">{state === "done" ? "✓" : index + 1}</span>
+            <span className="signup-step-label">{stepDef.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function postSignupRouteFor(type: AccountType): string {
   switch (type) {
@@ -174,7 +197,14 @@ export default function SignUpPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await registerAccount({ firstName, lastName, email, phone, password });
+      await registerAccount({
+        firstName,
+        lastName,
+        email,
+        phone,
+        password,
+        role: accountType ? roleForAccountType(accountType) : undefined,
+      });
       setStep("verify");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create account.");
@@ -190,14 +220,10 @@ export default function SignUpPage() {
     try {
       await verifyEmail(email, emailToken);
       await verifyPhone(phone, phoneOtp);
+      // The account type is persisted server-side as the user's role (sent at
+      // registration), so the session drives what each account sees — no
+      // client-side account-type storage needed.
       const next = await signIn(email, password);
-      if (accountType) {
-        try {
-          window.localStorage.setItem("assist.signup.accountType", accountType);
-        } catch {
-          // localStorage may be unavailable; the choice is not load-bearing for backend.
-        }
-      }
       if (next) {
         router.replace(accountType ? postSignupRouteFor(accountType) : "/dashboard");
       } else {
@@ -236,6 +262,7 @@ export default function SignUpPage() {
       </section>
 
       <section className="auth-panel">
+        <SignupStepIndicator current={step} />
         {step === "type" ? (
           <form className="auth-form" onSubmit={onPickType}>
             <AccountTypeCarousel
@@ -257,7 +284,7 @@ export default function SignUpPage() {
           <form className="auth-form" onSubmit={onRegister}>
             <div>
               <p className="eyebrow">
-                {selectedTypeMeta?.title} account · Step 1 of 2
+                {selectedTypeMeta?.title} account
                 <button
                   onClick={() => setStep("type")}
                   style={{ background: "none", border: "none", color: "var(--primary)", fontWeight: 700, marginLeft: 8, cursor: "pointer", padding: 0 }}
@@ -327,7 +354,6 @@ export default function SignUpPage() {
         {step === "verify" ? (
           <form className="auth-form" onSubmit={onVerify}>
             <div>
-              <p className="eyebrow">Step 2 of 2</p>
               <h2>Verify email and phone</h2>
               <p style={{ color: "var(--on-surface-variant)", fontSize: 13 }}>
                 In this environment, verification is mocked — any 4+ character token/OTP is accepted.

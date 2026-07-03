@@ -4,17 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { CooperativesListResponse, CooperativeMyInvitationsListResponse } from "@assist/shared";
 import { AppShell } from "../components/app-shell";
+import { accountTypeFromRole } from "../lib/account-type";
 import { listCooperatives, listMyCooperativeInvitations, respondToCooperativeInvitation } from "../lib/api";
 import { useSession } from "../lib/session";
-
-type AccountType = "INDIVIDUAL" | "BUSINESS" | "COOPERATIVE";
-
-function readStoredAccountType(): AccountType {
-  if (typeof window === "undefined") return "INDIVIDUAL";
-  const raw = window.localStorage.getItem("assist.signup.accountType");
-  if (raw === "BUSINESS" || raw === "COOPERATIVE" || raw === "INDIVIDUAL") return raw;
-  return "INDIVIDUAL";
-}
 
 export default function CooperativesPage() {
   const { session } = useSession();
@@ -22,13 +14,9 @@ export default function CooperativesPage() {
   const [invitations, setInvitations] = useState<CooperativeMyInvitationsListResponse>({ invitations: [] });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [accountType, setAccountType] = useState<AccountType>("INDIVIDUAL");
+  const accountType = accountTypeFromRole(session?.user.role);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterScope, setFilterScope] = useState<"all" | "public" | "jurisdiction">("all");
-
-  useEffect(() => {
-    setAccountType(readStoredAccountType());
-  }, []);
 
   async function reload() {
     if (!session) return;

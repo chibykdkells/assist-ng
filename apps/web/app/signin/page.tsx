@@ -124,9 +124,9 @@ export default function SignInPage() {
           <button className="pp-pill-button primary" disabled={status === "submitting"} type="submit">
             {status === "submitting" ? "Signing in..." : "Sign in"}
           </button>
-          <a className="auth-forgot-link" href="#">
+          <Link className="auth-forgot-link" href="/forgot-password">
             Forgot password?
-          </a>
+          </Link>
         </form>
         <p style={{ color: "var(--on-surface-variant)", fontSize: 13, margin: 0 }}>
           New to ASSIST? <Link href="/signup" style={{ color: "var(--primary)", fontWeight: 800 }}>Create an account</Link>

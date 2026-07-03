@@ -33,6 +33,16 @@ function txIcon(label: string) {
   return "•";
 }
 
+function txTone(label: string): "deposit" | "withdrawal" | "success" | "warning" | "lending" | "office" | "neutral" {
+  if (label.startsWith("Deposit")) return "deposit";
+  if (label.startsWith("Withdraw")) return "withdrawal";
+  if (label.includes("Payout")) return "success";
+  if (label.includes("Recovery")) return "warning";
+  if (label.includes("Lending")) return "lending";
+  if (label.includes("Trade")) return "office";
+  return "neutral";
+}
+
 export default function WalletPage() {
   const { session } = useSession();
   const [wallet, setWallet] = useState<WalletResponse | null>(null);
@@ -267,7 +277,7 @@ export default function WalletPage() {
                   const isCredit = tx.type === "CREDIT";
                   return (
                     <div className="wallet-history-row" key={tx.id}>
-                      <div className={`wallet-history-icon ${isCredit ? "credit" : "debit"}`}>
+                      <div className={`cat-badge ${txTone(label)}`}>
                         {txIcon(label)}
                       </div>
                       <div className="wallet-history-body">
