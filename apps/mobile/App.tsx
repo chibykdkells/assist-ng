@@ -118,9 +118,9 @@ type VerificationStatusResponse = {
   } | null;
 };
 
-// API URL: Use localhost for local dev, can be overridden in settings
-// For physical devices on same network, set to: http://192.168.x.x:3007/api
-const defaultApiBaseUrl = "http://localhost:3007/api";
+// API URL: Use machine's network IP for Expo Go (localhost won't work from phone)
+// Physical devices on same network can reach the API at this address
+const defaultApiBaseUrl = "http://192.168.100.4:3007/api";
 let currentApiBaseUrl = defaultApiBaseUrl; // Will be updated by App component if needed
 
 // "Secure Infrastructure" design system tokens — same values adopted into
