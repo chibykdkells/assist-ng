@@ -7,13 +7,11 @@ export type MobileTab =
   | "trust"
   | "groups"
   | "profile"
-  | "settings"
-  | "support"
-  | "lending"
   | "reports"
   | "wallet"
   | "tradecredit"
-  | "invoice";
+  | "invoice"
+  | "personal-lending";
 
 export type CatTone =
   | "transport"
@@ -78,20 +76,17 @@ export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
 }
 
 export function mobileOverflowFor(role: UserRole): MobileTabDef[] {
-  const lendingLabel = role === "GROUP_ADMIN" ? "Personal Lending" : "Personal Lending";
+  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
   const base: MobileTabDef[] = [
     { id: "profile", label: "Account", icon: "👤", tone: "neutral" },
-    { id: "lending", label: lendingLabel, icon: "💳", tone: "office" },
-    { id: "reports", label: "My Reports", icon: "📋", tone: "transport" },
-    { id: "settings", label: "Settings", icon: "⚙️", tone: "software" },
-    { id: "support", label: "Support", icon: "❓", tone: "health" }
+    { id: "groups", label: groupsLabel, icon: "👥", tone: "food" },
+    { id: "trust", label: "Trust & Score", icon: "⭐", tone: "office" },
+    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
+    { id: "reports", label: "My Reports", icon: "📋", tone: "transport" }
   ];
 
-  // Invoice now in primary nav for GROUP_ADMIN, so removed from overflow
-  // Trade credit in primary nav for GROUP_ADMIN, so not needed here
-
   if (role !== "GROUP_ADMIN") {
-    base.splice(2, 0, { id: "tradecredit", label: "Trade Credit", icon: "🤝", tone: "utilities" });
+    base.splice(4, 0, { id: "tradecredit", label: "Trade Credit", icon: "🤝", tone: "utilities" });
   }
 
   return base;

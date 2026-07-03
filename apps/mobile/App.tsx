@@ -75,6 +75,8 @@ import {
   MobileOverflowMenu,
   MobileTabBar,
   catBadgeStyle,
+  mobileOverflowFor,
+  mobileTabsForRole,
   type CatTone,
   type MobileTab,
   type MobileTabDef
@@ -214,49 +216,6 @@ function notificationIcon(tone: CatTone): string {
 // from that workspace package, unlike tsc which resolves it fine.
 const reportCategories: ReportCategory[] = ["FRAUD", "PAYMENT_DISPUTE", "HARASSMENT", "MISCONDUCT", "OTHER"];
 // Four primary tabs at the footer (icon + text). The fifth/sixth screens
-// (Ledger, Settings, Support, Account) live in the overflow drawer behind
-// the hamburger at the top-left.
-function mobileTabsForRole(role: UserRole): MobileTabDef[] {
-  if (role === "GROUP_ADMIN") {
-    // Business: swap Groups (unused for business) for Trade Credit as a primary tab.
-    return [
-      { id: "home", label: "Home", icon: "⌂", tone: "software" },
-      { id: "wallet", label: "Wallet", icon: "₦", tone: "health" },
-      { id: "trust", label: "Trust", icon: "✓", tone: "office" },
-      { id: "tradecredit", label: "Trade", icon: "▤", tone: "utilities" },
-    ];
-  }
-  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
-  return [
-    { id: "home", label: "Home", icon: "⌂", tone: "software" },
-    { id: "wallet", label: "Wallet", icon: "₦", tone: "health" },
-    { id: "trust", label: "Trust", icon: "✓", tone: "office" },
-    { id: "groups", label: groupsLabel, icon: "◉", tone: "food" },
-  ];
-}
-
-function mobileOverflowFor(role: UserRole): MobileTabDef[] {
-  const lendingLabel = role === "GROUP_ADMIN" ? "Trade Agreements" : "Personal Lending";
-  const base: MobileTabDef[] = [
-    { id: "profile", label: "Account", icon: "◐", tone: "neutral" },
-    { id: "lending", label: lendingLabel, icon: "↔", tone: "office" },
-    { id: "reports", label: "My Reports", icon: "!", tone: "transport" },
-    { id: "settings", label: "Settings", icon: "⚙", tone: "software" },
-    { id: "support", label: "Support", icon: "?", tone: "health" },
-  ];
-  // Businesses can snap and send invoices to customers over WhatsApp.
-  if (role === "GROUP_ADMIN") {
-    base.splice(1, 0, { id: "invoice", label: "Track balance", icon: "💰", tone: "software" });
-  }
-  // Individuals can be on the buyer side of trade credit, so they get a
-  // drawer entry. Business has it as a primary tab; cooperatives run
-  // community lending through circles instead, so they don't see it.
-  if (role === "INDIVIDUAL_USER") {
-    base.splice(2, 0, { id: "tradecredit", label: "Trade Credit", icon: "▤", tone: "utilities" });
-  }
-  return base;
-}
-
 const accountRoleOptions: Array<{
   role: AccountRole;
   title: string;
@@ -1672,7 +1631,7 @@ export default function App() {
                 />
               ) : null}
 
-              {mobileTab === "lending" ? (
+              {mobileTab === "personal-lending" ? (
                 <P2PLoansCard
                   agreements={myP2PAgreements.agreements}
                   borrowerEmail={p2pBorrowerEmail}
@@ -1740,120 +1699,6 @@ export default function App() {
                 />
               ) : null}
 
-              {mobileTab === "settings" ? (
-                <View>
-                  <View style={styles.card}>
-                    <Text style={styles.cardKicker}>Account</Text>
-                    <Text style={styles.cardTitle}>
-                      {session.user.firstName} {session.user.lastName}
-                    </Text>
-                    <View style={styles.settingsMetaRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.settingsMetaLabel}>EMAIL</Text>
-                        <Text style={styles.settingsMetaValue}>{session.user.email}</Text>
-                      </View>
-                    </View>
-                    <View style={styles.settingsMetaRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.settingsMetaLabel}>PHONE</Text>
-                        <Text style={styles.settingsMetaValue}>{session.user.phone}</Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.settingsMetaLabel}>VERIFICATION</Text>
-                        <Text style={styles.settingsMetaValue}>{session.user.verificationLevel}</Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.card}>
-                    <Text style={styles.cardKicker}>Notifications</Text>
-                    <Text style={styles.cardTitle}>Delivery channels</Text>
-                    <Text style={styles.body}>Choose how ASSIST reaches you for reminders, payouts, and alerts.</Text>
-                    {notificationPreference ? (
-                      (
-                        [
-                          ["inAppEnabled", "In-app", "Alerts inside this app", "software"],
-                          ["emailEnabled", "Email", "Sent to your registered email", "office"],
-                          ["smsEnabled", "SMS", "Text messages to your phone", "health"],
-                          ["pushEnabled", "Push", "Device push notifications", "food"],
-                        ] as const
-                      ).map(([key, label, hint, tone]) => {
-                        const enabled = notificationPreference[key];
-                        const badge = catBadgeStyle(tone);
-                        return (
-                          <Pressable
-                            accessibilityRole="switch"
-                            accessibilityState={{ checked: enabled }}
-                            disabled={loading === "preference"}
-                            key={key}
-                            onPress={() => onToggleNotificationPreference(key)}
-                            style={styles.settingsToggleRow}
-                          >
-                            <View style={[styles.catBadge, { backgroundColor: badge.backgroundColor }]}>
-                              <Text style={{ color: badge.color, fontSize: 14, fontWeight: "800" }}>
-                                {label.charAt(0)}
-                              </Text>
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.settingsToggleLabel}>{label}</Text>
-                              <Text style={styles.settingsToggleHint}>{hint}</Text>
-                            </View>
-                            <View style={[styles.settingsSwitch, enabled && styles.settingsSwitchOn]}>
-                              <View style={[styles.settingsSwitchThumb, enabled && styles.settingsSwitchThumbOn]} />
-                            </View>
-                          </Pressable>
-                        );
-                      })
-                    ) : (
-                      <Text style={styles.emptyText}>Preferences are loading…</Text>
-                    )}
-                  </View>
-
-                  <View style={styles.card}>
-                    <Text style={styles.cardKicker}>Manage</Text>
-                    {(
-                      [
-                        ["🔒", "Change password", "Update your sign-in password"],
-                        ["👤", "Edit profile", "Name, phone, and contact details"],
-                        ["✓", "Verification", "Advance your KYC trust tier"],
-                        ["🏦", "Linked bank accounts", "For wallet funding and payouts"],
-                        ["🛡", "Privacy & data", "We never store your NIN or BVN"],
-                      ] as const
-                    ).map(([icon, label, hint]) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        key={label}
-                        onPress={() => setMessage(`${label} is coming soon.`)}
-                        style={styles.settingsLinkRow}
-                      >
-                        <Text style={styles.settingsLinkIcon}>{icon}</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.settingsToggleLabel}>{label}</Text>
-                          <Text style={styles.settingsToggleHint}>{hint}</Text>
-                        </View>
-                        <Text style={styles.settingsLinkChevron}>›</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-
-                  <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.settingsSignOut}>
-                    <Text style={styles.settingsSignOutText}>Sign out</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {mobileTab === "support" ? (
-                <View style={styles.card}>
-                  <Text style={styles.cardKicker}>Support</Text>
-                  <Text style={styles.cardTitle}>We're here to help</Text>
-                  <Pressable accessibilityRole="button" onPress={() => onSelectMobileTab("reports")} style={styles.supportReportLink}>
-                    <Text style={styles.supportReportLinkText}>Have a dispute? File a report ›</Text>
-                  </Pressable>
-                  <StatusRow label="Email" value="support@assist.ng" />
-                  <StatusRow label="WhatsApp" value="+234 800 ASSIST" />
-                  <StatusRow label="Hours" value="Mon–Sat, 8am–8pm WAT" />
-                </View>
-              ) : null}
 
               {mobileTab === "home" ? (
                 <>
