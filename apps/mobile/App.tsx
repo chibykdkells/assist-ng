@@ -2477,8 +2477,6 @@ function WalletHeroCard({
   );
 }
 
-type InvoiceItem = { id: string; description: string; amount: string };
-type InvoiceDocType = "INVOICE" | "RECEIPT";
 type TradeCreditPrefill = { nonce: number; buyerPhone: string; creditAmount: string; goodsDescription: string };
 
 function invoiceWhatsAppNumber(raw: string): string {
@@ -2489,41 +2487,33 @@ function invoiceWhatsAppNumber(raw: string): string {
   return digits;
 }
 
-function newInvoiceItem(description = "", amount = ""): InvoiceItem {
-  return { id: Math.random().toString(36).slice(2), description, amount };
+function newInvoiceItem(description = "", quantity = "", unitCost = ""): InvoiceItem {
+  return { id: Math.random().toString(36).slice(2), description, quantity, unitCost };
 }
 
 function buildInvoiceHtml(params: {
-  docType: InvoiceDocType;
   businessName: string;
   customerName: string;
   customerPhone: string;
-  invoiceNumber: string;
-  invoiceDate: string;
-  items: InvoiceItem[];
-  total: number;
-  paid: number;
-  outstanding: number;
-  note: string;
+  customerEmail?: string;
+  items: Array<{ description: string; quantity: string; unitCost: string }>;
+  totalSold: number;
+  amountPaid: number;
+  balance: number;
 }): string {
-  const {
-    docType, businessName, customerName, customerPhone, invoiceNumber, invoiceDate,
-    items, total, paid, outstanding, note,
-  } = params;
-  const isReceipt = docType === "RECEIPT";
+  const { businessName, customerName, customerPhone, customerEmail, items, totalSold, amountPaid, balance } = params;
   const rows = items
-    .filter((i) => i.description || i.amount)
-    .map(
-      (i) =>
-        `<tr><td>${(i.description || "Item").replace(/</g, "&lt;")}</td><td class="amt">NGN ${(Number(i.amount) || 0).toLocaleString()}</td></tr>`
-    )
+    .filter((i) => i.description)
+    .map((i) => {
+      const qty = Number(i.quantity) || 0;
+      const cost = Number(i.unitCost) || 0;
+      const amount = qty * cost;
+      return `<tr><td>${(i.description || "Item").replace(/</g, "&lt;")}</td><td>${qty}</td><td class="amt">NGN ${cost.toLocaleString()}</td><td class="amt">NGN ${amount.toLocaleString()}</td></tr>`;
+    })
     .join("");
-  const paidRow = paid > 0
-    ? `<tr class="sub"><td>Amount paid</td><td class="amt">NGN ${paid.toLocaleString()}</td></tr>`
-    : "";
-  const balanceRow = outstanding > 0
-    ? `<tr class="bal"><td>${isReceipt ? "Balance due" : "Total due"}</td><td class="amt">NGN ${outstanding.toLocaleString()}</td></tr>`
-    : "";
+  const paidRow = amountPaid > 0 ? `<tr class="sub"><td colspan="3">Amount paid</td><td class="amt">NGN ${amountPaid.toLocaleString()}</td></tr>` : "";
+  const balanceRow = balance > 0 ? `<tr class="bal"><td colspan="3">Balance owing</td><td class="amt">NGN ${balance.toLocaleString()}</td></tr>` : "";
+
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
   <style>
     * { font-family: -apple-system, Roboto, Helvetica, sans-serif; color: #0b1f33; }
@@ -2531,38 +2521,41 @@ function buildInvoiceHtml(params: {
     .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
     .brand { font-size: 22px; font-weight: 800; }
     .sub { color: #526578; font-size: 12px; }
-    .badge { background: #003087; color: #fff; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 900; letter-spacing: 1px; }
-    .meta { display: flex; justify-content: space-between; border-top: 1px solid #c8d6e5; border-bottom: 1px solid #c8d6e5; padding: 14px 0; margin-bottom: 18px; }
-    .lbl { color: #526578; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 4px; }
+    .badge { background: #003087; color: #fff; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 900; }
+    .meta { border-top: 1px solid #c8d6e5; border-bottom: 1px solid #c8d6e5; padding: 14px 0; margin-bottom: 18px; }
+    .lbl { color: #526578; font-size: 10px; font-weight: 800; text-transform: uppercase; margin-bottom: 4px; }
     .val { font-size: 15px; font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; }
-    td { padding: 9px 0; font-size: 14px; border-bottom: 1px solid #eef2f7; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+    th { text-align: left; color: #526578; font-size: 11px; font-weight: 800; text-transform: uppercase; border-bottom: 2px solid #c8d6e5; padding: 8px 0; }
+    td { padding: 9px 0; font-size: 13px; border-bottom: 1px solid #eef2f7; }
     .amt { text-align: right; font-weight: 700; }
-    tr.sub td { color: #526578; border-bottom: none; }
-    tr.bal td { font-size: 20px; font-weight: 800; border-top: 2px solid #0b1f33; border-bottom: none; padding-top: 14px; }
-    .note { margin-top: 20px; color: #526578; font-style: italic; font-size: 13px; }
+    tr.sub td { color: #526578; border-bottom: none; padding-top: 8px; }
+    tr.bal td { font-size: 16px; font-weight: 800; border-top: 2px solid #0b1f33; border-bottom: none; padding-top: 12px; }
+    .note { margin-top: 16px; padding-top: 16px; border-top: 1px solid #c8d6e5; color: #526578; font-size: 12px; }
     .foot { margin-top: 28px; color: #8794a3; font-size: 11px; text-align: center; }
   </style></head><body>
     <div class="head">
       <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}</div><div class="sub">Powered by ASSIST NG</div></div>
-      <div class="badge">${isReceipt ? "RECEIPT" : "INVOICE"}</div>
+      <div class="badge">INVOICE</div>
     </div>
     <div class="meta">
-      <div><div class="lbl">${isReceipt ? "Received from" : "Billed to"}</div><div class="val">${(customerName || "Customer").replace(/</g, "&lt;")}</div><div class="sub">${customerPhone || ""}</div></div>
-      <div style="text-align:right"><div class="lbl">${isReceipt ? "Receipt no" : "Invoice no"}</div><div class="val">${(invoiceNumber || "—").replace(/</g, "&lt;")}</div><div class="sub">${invoiceDate}</div></div>
+      <div><div class="lbl">Bill to</div><div class="val">${(customerName || "Customer").replace(/</g, "&lt;")}</div><div class="sub">${customerPhone || ""}</div>${customerEmail ? `<div class="sub">${customerEmail}</div>` : ""}</div>
+      <div><div class="lbl">Date</div><div class="val">${new Date().toLocaleDateString()}</div></div>
     </div>
     <table>
+      <tr><th>Description</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit Cost</th><th style="text-align:right">Amount</th></tr>
       ${rows}
-      <tr class="sub"><td>Subtotal</td><td class="amt">NGN ${total.toLocaleString()}</td></tr>
+      <tr class="sub"><td colspan="3">Total sold</td><td class="amt">NGN ${totalSold.toLocaleString()}</td></tr>
       ${paidRow}
-      ${balanceRow || `<tr class="bal"><td>Total</td><td class="amt">NGN ${total.toLocaleString()}</td></tr>`}
+      ${balanceRow}
     </table>
-    ${note ? `<div class="note">${note.replace(/</g, "&lt;")}</div>` : ""}
+    <div class="note">Thank you for your business. Please arrange payment at your earliest convenience.</div>
     <div class="foot">Generated with ASSIST NG · assist.ng</div>
   </body></html>`;
 }
 
-type SavedCustomer = { id: string; name: string; phone: string };
+type InvoiceItem = { id: string; description: string; quantity: string; unitCost: string };
+type InvoiceMode = "choice" | "scan" | "manual" | "review";
 
 function InvoiceScreen({
   businessName: initialBusinessName,
@@ -2571,36 +2564,38 @@ function InvoiceScreen({
   businessName: string;
   onSetupTradeCredit: (payload: { buyerPhone: string; creditAmount: string; goodsDescription: string }) => void;
 }) {
-  const [mode, setMode] = useState<"list" | "new" | "edit">("list");
+  // Navigation
+  const [mode, setMode] = useState<InvoiceMode>("choice");
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [savedCustomers, setSavedCustomers] = useState<SavedCustomer[]>([]);
-
-  // Current form state
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [amountOwed, setAmountOwed] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Customer info (both paths)
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+
+  // Invoice/Receipt items (both paths)
+  const [items, setItems] = useState<InvoiceItem[]>([newInvoiceItem()]);
+  const [totalSold, setTotalSold] = useState("");
+  const [amountPaid, setAmountPaid] = useState("");
+
+  const balance = Math.max(0, (Number(totalSold) || 0) - (Number(amountPaid) || 0));
   const waNumber = invoiceWhatsAppNumber(customerPhone);
-  const canConfirm = customerName.trim() && waNumber.length >= 11 && Number(amountOwed) > 0;
+  const canCreateTrade = customerName.trim() && waNumber.length >= 11 && balance > 0;
 
-  // After photo, just show the form — no fake detection
-  function onPhotoCapture() {
-    setMode("edit");
-    setFeedback(null);
-  }
-
+  // Scan OCR placeholder (will integrate real OCR later)
   async function captureFromCamera() {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      setFeedback("Camera permission is needed to snap an invoice.");
+      setFeedback("Camera permission needed to scan receipt.");
       return;
     }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.6 });
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
-      onPhotoCapture();
+      setMode("review");
+      setFeedback("📸 Photo captured. Waiting for OCR service...\n\nFor now, please enter details manually below.");
     }
   }
 
@@ -2608,185 +2603,283 @@ function InvoiceScreen({
     const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.6 });
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
-      onPhotoCapture();
+      setMode("review");
+      setFeedback("📸 Photo uploaded. Waiting for OCR service...\n\nFor now, please enter details manually below.");
     }
   }
 
-  function saveCustomer() {
-    if (!customerName.trim() || !waNumber) return;
-    const newCustomer: SavedCustomer = {
-      id: `${Date.now()}`,
-      name: customerName.trim(),
-      phone: customerPhone,
-    };
-    setSavedCustomers((c) => {
-      // Avoid duplicates by phone
-      const filtered = c.filter((cust) => cust.phone !== customerPhone);
-      return [newCustomer, ...filtered];
-    });
+  function updateItem(id: string, patch: Partial<InvoiceItem>) {
+    setItems((c) => c.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   }
 
-  function selectCustomer(customer: SavedCustomer) {
-    setCustomerName(customer.name);
-    setCustomerPhone(customer.phone);
-    setMode("edit");
+  function removeItem(id: string) {
+    setItems((c) => c.length > 1 ? c.filter((i) => i.id !== id) : c);
   }
 
-  function confirmAndCreateCredit() {
-    if (!canConfirm) return;
-    saveCustomer();
-    const amount = Number(amountOwed);
+  async function generateAndSendPDF() {
+    if (!canCreateTrade) {
+      setFeedback("Customer name, phone, and balance are required.");
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const html = buildInvoiceHtml({
+        businessName: initialBusinessName,
+        customerName,
+        customerPhone,
+        customerEmail,
+        items: items.filter((i) => i.description || i.quantity || i.unitCost),
+        totalSold: Number(totalSold) || 0,
+        amountPaid: Number(amountPaid) || 0,
+        balance,
+      });
+      const { uri } = await Print.printToFileAsync({ html });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          UTI: "com.adobe.pdf",
+          dialogTitle: `Send receipt/invoice to ${customerName}`,
+        });
+      }
+      // After PDF sent, create trade credit
+      await createTradeCredit();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Could not generate PDF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createTradeCredit() {
+    if (!canCreateTrade) return;
+    const itemDescriptions = items
+      .filter((i) => i.description)
+      .map((i) => `${i.description} (${i.quantity || "0"} × ${i.unitCost || "0"})`)
+      .join(", ") || "goods sold";
     onSetupTradeCredit({
       buyerPhone: customerPhone,
-      creditAmount: String(amount),
-      goodsDescription: `Amount owed by ${customerName}`,
+      creditAmount: String(balance),
+      goodsDescription: itemDescriptions,
     });
-    // Reset form
-    setCustomerName("");
-    setCustomerPhone("");
-    setAmountOwed("");
-    setImageUri(null);
-    setMode("list");
+    resetForm();
   }
 
-  function sendWhatsAppReminder() {
-    if (!canConfirm) return;
-    saveCustomer();
-    const amount = Number(amountOwed);
-    const msg = `Hello ${customerName}, you owe NGN ${amount.toLocaleString()} for goods purchased. Please arrange payment.`;
+  function sendWhatsAppDirect() {
+    if (!canCreateTrade) {
+      setFeedback("Customer name, phone, and balance are required.");
+      return;
+    }
+    const msg = `${customerName}, you have a balance of NGN ${balance.toLocaleString()} from goods purchased. Please arrange payment.`;
     const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
     Linking.openURL(url);
+    // Still create trade credit
+    createTradeCredit();
+  }
+
+  function resetForm() {
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerEmail("");
+    setItems([newInvoiceItem()]);
+    setTotalSold("");
+    setAmountPaid("");
+    setImageUri(null);
+    setMode("choice");
+    setFeedback(null);
   }
 
   return (
     <View>
       <View style={styles.mobileIntroBanner}>
-        <View style={styles.mobileIntroIcon}><Text style={styles.mobileIntroIconText}>💰</Text></View>
+        <View style={styles.mobileIntroIcon}><Text style={styles.mobileIntroIconText}>📄</Text></View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.mobileIntroTitle}>Record customer balance</Text>
+          <Text style={styles.mobileIntroTitle}>Process receipts & invoices</Text>
           <Text style={styles.mobileIntroBody}>
-            Track who owes you money. Snap a photo, confirm details, and set up a payment plan.
+            Scan or enter customer details. Auto-create payment plans & send WhatsApp.
           </Text>
         </View>
       </View>
 
-      {/* List mode: saved customers + new button */}
-      {mode === "list" ? (
+      {/* CHOICE MODE: Pick scan or manual */}
+      {mode === "choice" ? (
         <View>
-          {savedCustomers.length > 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.cardKicker}>Quick select</Text>
-              <Text style={styles.cardTitle}>Saved customers</Text>
-              {savedCustomers.map((cust) => (
-                <Pressable
-                  key={cust.id}
-                  onPress={() => selectCustomer(cust)}
-                  style={styles.invoiceCustomerRow}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.invoiceCustomerName}>{cust.name}</Text>
-                    <Text style={styles.invoiceCustomerPhone}>{cust.phone}</Text>
-                  </View>
-                  <Text style={styles.invoiceCustomerArrow}>→</Text>
-                </Pressable>
-              ))}
+          <Pressable
+            onPress={() => setMode("scan")}
+            style={styles.invoiceChoiceButton}
+          >
+            <Text style={styles.invoiceChoiceIcon}>📸</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.invoiceChoiceTitle}>Scan receipt/invoice</Text>
+              <Text style={styles.invoiceChoiceHint}>Take a photo — we'll read the details</Text>
             </View>
-          ) : null}
+            <Text style={styles.invoiceChoiceArrow}>→</Text>
+          </Pressable>
 
           <Pressable
-            onPress={() => {
-              setMode("new");
-              setCustomerName("");
-              setCustomerPhone("");
-              setAmountOwed("");
-              setImageUri(null);
-              setFeedback(null);
-            }}
-            style={styles.invoiceNewButton}
+            onPress={() => setMode("manual")}
+            style={styles.invoiceChoiceButton}
           >
-            <Text style={styles.invoiceNewButtonText}>+ Add new customer</Text>
+            <Text style={styles.invoiceChoiceIcon}>✏️</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.invoiceChoiceTitle}>Enter manually</Text>
+              <Text style={styles.invoiceChoiceHint}>Fill in customer & amount details</Text>
+            </View>
+            <Text style={styles.invoiceChoiceArrow}>→</Text>
           </Pressable>
         </View>
       ) : null}
 
-      {/* Edit mode: photo + form */}
-      {mode === "new" || mode === "edit" ? (
+      {/* SCAN MODE: Photo capture + OCR placeholder */}
+      {mode === "scan" || mode === "review" ? (
         <View>
-          {/* Photo capture section */}
           {imageUri ? (
             <View style={styles.invoiceCapturePreview}>
               <Image source={{ uri: imageUri }} style={styles.invoiceCaptureImage} />
               <View style={styles.invoiceCaptureActions}>
-                <Pressable accessibilityRole="button" onPress={captureFromCamera} style={styles.invoiceCaptureAction}>
-                  <Text style={styles.invoiceCaptureActionText}>Retake photo</Text>
+                <Pressable onPress={captureFromCamera} style={styles.invoiceCaptureAction}>
+                  <Text style={styles.invoiceCaptureActionText}>📷 Retake</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" onPress={pickFromGallery} style={styles.invoiceCaptureAction}>
-                  <Text style={styles.invoiceCaptureActionText}>Choose different</Text>
+                <Pressable onPress={pickFromGallery} style={styles.invoiceCaptureAction}>
+                  <Text style={styles.invoiceCaptureActionText}>📁 Choose</Text>
                 </Pressable>
               </View>
             </View>
           ) : (
             <View style={styles.invoiceScanCard}>
               <Text style={styles.invoiceScanIcon}>📷</Text>
-              <Text style={styles.invoiceScanTitle}>Snap the receipt or invoice</Text>
-              <Text style={styles.invoiceScanHint}>Optional — helps you remember what was purchased.</Text>
+              <Text style={styles.invoiceScanTitle}>Scan the receipt/invoice</Text>
+              <Text style={styles.invoiceScanHint}>Take a clear photo of the document</Text>
               <View style={styles.invoiceCaptureActions}>
-                <Pressable accessibilityRole="button" onPress={captureFromCamera} style={styles.invoiceScanPrimary}>
+                <Pressable onPress={captureFromCamera} style={styles.invoiceScanPrimary}>
                   <Text style={styles.invoiceScanPrimaryText}>📷  Take photo</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" onPress={pickFromGallery} style={styles.invoiceScanSecondary}>
-                  <Text style={styles.invoiceScanSecondaryText}>Upload</Text>
+                <Pressable onPress={pickFromGallery} style={styles.invoiceScanSecondary}>
+                  <Text style={styles.invoiceScanSecondaryText}>Upload file</Text>
                 </Pressable>
               </View>
             </View>
           )}
 
-          {/* Simple form: customer + amount */}
+          {feedback ? <AlertBanner title="Next step" body={feedback} tone="info" /> : null}
+        </View>
+      ) : null}
+
+      {/* MANUAL/REVIEW MODE: Full form (scan path OR manual path) */}
+      {(mode === "manual" || mode === "review") && (
+        <View>
           <View style={styles.card}>
-            <Text style={styles.cardKicker}>Customer details</Text>
+            <Text style={styles.cardKicker}>Customer information</Text>
             <Field label="Customer name" onChangeText={setCustomerName} value={customerName} />
             <Field
               keyboardType="phone-pad"
-              label="WhatsApp number"
+              label="WhatsApp phone"
               onChangeText={setCustomerPhone}
               placeholder="+2348012345678"
               value={customerPhone}
             />
             <Field
-              keyboardType="default"
-              label="Amount they owe (NGN)"
-              onChangeText={setAmountOwed}
-              placeholder="0"
-              value={amountOwed}
+              label="Email (optional)"
+              onChangeText={setCustomerEmail}
+              placeholder="customer@example.com"
+              value={customerEmail}
             />
+          </View>
 
-            {feedback ? <AlertBanner title="Error" body={feedback} tone="danger" /> : null}
-
-            <View style={styles.invoiceActionRow}>
-              <Pressable
-                disabled={!canConfirm || busy}
-                onPress={confirmAndCreateCredit}
-                style={[styles.invoiceActionButton, !canConfirm && styles.buttonDisabled]}
-              >
-                <Text style={styles.invoiceActionButtonText}>💳 Set payment plan</Text>
-              </Pressable>
-              <Pressable
-                disabled={!canConfirm}
-                onPress={sendWhatsAppReminder}
-                style={[styles.invoiceActionSecondary, !canConfirm && styles.buttonDisabled]}
-              >
-                <Text style={[styles.invoiceActionSecondaryText, !canConfirm && { opacity: 0.5 }]}>
-                  📱 Send reminder
-                </Text>
-              </Pressable>
-            </View>
-
-            <Pressable onPress={() => setMode("list")} style={{ marginTop: 12 }}>
-              <Text style={styles.invoiceCancelLink}>← Back to list</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardKicker}>Items sold</Text>
+            {items.map((item) => (
+              <View key={item.id} style={styles.invoiceItemRow}>
+                <TextInput
+                  onChangeText={(text) => updateItem(item.id, { description: text })}
+                  placeholder="Item description"
+                  placeholderTextColor={theme.outline}
+                  style={[styles.input, { flex: 2 }]}
+                  value={item.description}
+                />
+                <TextInput
+                  keyboardType="default"
+                  onChangeText={(text) => updateItem(item.id, { quantity: text })}
+                  placeholder="Qty"
+                  placeholderTextColor={theme.outline}
+                  style={[styles.input, { flex: 0.6, marginLeft: 8 }]}
+                  value={item.quantity}
+                />
+                <TextInput
+                  keyboardType="default"
+                  onChangeText={(text) => updateItem(item.id, { unitCost: text })}
+                  placeholder="Cost"
+                  placeholderTextColor={theme.outline}
+                  style={[styles.input, { flex: 0.6, marginLeft: 8 }]}
+                  value={item.unitCost}
+                />
+                {items.length > 1 ? (
+                  <Pressable
+                    onPress={() => removeItem(item.id)}
+                    style={{ marginLeft: 8, justifyContent: "center" }}
+                  >
+                    <Text style={{ fontSize: 18, color: theme.danger }}>✕</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            <Pressable onPress={() => setItems((c) => [...c, newInvoiceItem()])}>
+              <Text style={styles.invoiceAddItem}>+ Add item</Text>
             </Pressable>
           </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardKicker}>Amount summary</Text>
+            <Field
+              keyboardType="default"
+              label="Total sold (NGN)"
+              onChangeText={setTotalSold}
+              placeholder="0"
+              value={totalSold}
+            />
+            <Field
+              keyboardType="default"
+              label="Amount paid (NGN)"
+              onChangeText={setAmountPaid}
+              placeholder="0"
+              value={amountPaid}
+            />
+            <View style={styles.invoiceBalanceDisplay}>
+              <Text style={styles.invoiceBalanceLabel}>Balance owed:</Text>
+              <Text style={styles.invoiceBalanceAmount}>NGN {balance.toLocaleString()}</Text>
+            </View>
+          </View>
+
+          {feedback ? <AlertBanner title="Info" body={feedback} tone="info" /> : null}
+
+          <View style={styles.invoiceActionRow}>
+            <Pressable
+              disabled={!canCreateTrade || busy}
+              onPress={generateAndSendPDF}
+              style={[styles.invoiceActionButton, !canCreateTrade && styles.buttonDisabled]}
+            >
+              {busy ? (
+                <ActivityIndicator color={theme.onPrimary} />
+              ) : (
+                <Text style={styles.invoiceActionButtonText}>📄 Generate & Share</Text>
+              )}
+            </Pressable>
+            <Pressable
+              disabled={!canCreateTrade}
+              onPress={sendWhatsAppDirect}
+              style={[styles.invoiceActionSecondary, !canCreateTrade && styles.buttonDisabled]}
+            >
+              <Text style={[styles.invoiceActionSecondaryText, !canCreateTrade && { opacity: 0.5 }]}>
+                📱 Send WhatsApp
+              </Text>
+            </Pressable>
+          </View>
+
+          <Pressable onPress={resetForm} style={{ marginTop: 12, alignItems: "center" }}>
+            <Text style={styles.invoiceCancelLink}>← Start over</Text>
+          </Pressable>
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -9601,7 +9694,56 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     marginTop: 2
   },
-  // Simplified invoice/customer tracking styles
+  // Choice buttons
+  invoiceChoiceButton: {
+    margin: 12,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: theme.surfaceContainer,
+    borderWidth: 1,
+    borderColor: theme.outlineVariant,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  invoiceChoiceIcon: {
+    fontSize: 32,
+  },
+  invoiceChoiceTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: theme.onSurface,
+    marginBottom: 4,
+  },
+  invoiceChoiceHint: {
+    fontSize: 12,
+    color: theme.onSurfaceVariant,
+  },
+  invoiceChoiceArrow: {
+    fontSize: 18,
+    color: theme.primary,
+  },
+  // Balance display
+  invoiceBalanceDisplay: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: theme.primaryContainer,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  invoiceBalanceLabel: {
+    fontSize: 14,
+    color: theme.onPrimaryContainer,
+    fontWeight: "500",
+  },
+  invoiceBalanceAmount: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: theme.primary,
+  },
+  // Customer row (from before)
   invoiceCustomerRow: {
     paddingVertical: 12,
     paddingHorizontal: 12,
