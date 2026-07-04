@@ -59,12 +59,12 @@ export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: 
 
 export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
   if (role === "GROUP_ADMIN") {
-    // Business traders: Home | Send Invoice | Trade Credit | Wallet | Account
+    // Business traders: Home | Wallet | Trade | Send Invoice | Account
     return [
       { id: "home", label: "Home", icon: "🏠", tone: "software" },
-      { id: "invoice", label: "Send Invoice", icon: "📄", tone: "software" },
-      { id: "tradecredit", label: "Trade", icon: "🤝", tone: "utilities" },
       { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+      { id: "tradecredit", label: "Trade", icon: "🤝", tone: "utilities" },
+      { id: "invoice", label: "Send Invoice", icon: "📄", tone: "software" },
       { id: "account", label: "Account", icon: "👤", tone: "neutral" }
     ];
   }
@@ -227,20 +227,20 @@ const styles = StyleSheet.create({
   },
   tabBadge: {
     alignItems: "center",
-    borderRadius: 10,
-    height: 30,
+    borderRadius: 8,
+    height: 28,
     justifyContent: "center",
-    marginBottom: 2,
-    width: 30
+    marginBottom: 4,
+    width: 28
   },
   tabBar: {
     backgroundColor: theme.surfaceContainerLowest,
     borderTopColor: theme.outlineVariant,
     borderTopWidth: 1,
     flexDirection: "row",
-    gap: 4,
-    paddingBottom: 10,
-    paddingHorizontal: 10,
+    gap: 0,
+    paddingBottom: 8,
+    paddingHorizontal: 0,
     paddingTop: 8
   },
   tabButton: {
@@ -248,11 +248,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
     justifyContent: "center",
-    paddingVertical: 6
+    paddingVertical: 4,
+    paddingHorizontal: 0,
+    borderRightColor: theme.outlineVariant,
+    borderRightWidth: 1
   },
   tabText: {
     color: theme.onSurfaceVariant,
-    fontSize: 11,
-    fontWeight: "800"
+    fontSize: 10,
+    fontWeight: "700",
+    marginTop: 2
   }
 });
