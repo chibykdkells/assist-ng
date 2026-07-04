@@ -82,6 +82,7 @@ import {
   type MobileTabDef
 } from "./src/navigation";
 import { WalletScreen as ExtractedWalletScreen } from "./src/screens/wallet-screen";
+import { AccountScreen } from "./src/screens/utility-screens";
 
 type LoadingState =
   | "idle"
@@ -1440,62 +1441,15 @@ export default function App() {
                 />
               ) : null}
 
-              {mobileTab === "profile" ? (
-                <>
-              <OnboardingCard
-                address={address}
-                bvn={bvn}
-                city={city}
-                dateOfBirth={dateOfBirth}
-                depositAmount={depositAmount}
-                walletTransactions={walletTransactions}
-                disabled={loading !== "idle"}
-                identity={identity}
-                isCreatingWallet={loading === "wallet"}
-                isDepositing={loading === "deposit"}
-                isWithdrawing={loading === "withdraw"}
-                isVerifyingIdentity={loading === "identity"}
-                lga={lga}
-                nin={nin}
-                onCreateWallet={onCreateWallet}
-                onDeposit={onDeposit}
-                onWithdraw={onWithdraw}
-                onVerifyIdentity={onVerifyIdentity}
-                selfieReference={selfieReference}
-                setAddress={setAddress}
-                setBvn={setBvn}
-                setCity={setCity}
-                setDateOfBirth={setDateOfBirth}
-                setDepositAmount={setDepositAmount}
-                setWithdrawAmount={setWithdrawAmount}
-                setLga={setLga}
-                setNin={setNin}
-                setSelfieReference={setSelfieReference}
-                setStateName={setStateName}
-                stateName={stateName}
-                verificationStatus={verificationStatus}
-                wallet={wallet}
-                withdrawAmount={withdrawAmount}
-              />
-
-              <ScoreCard score={assistScore} />
-
-              <NotificationsCard
-                disabled={loading !== "idle"}
-                notifications={notifications}
-                onMarkRead={onMarkNotificationRead}
-                onSelect={setSelectedNotification}
-                onCloseDetail={() => setSelectedNotification(null)}
-                selectedNotification={selectedNotification}
-              />
-
-              <NotificationPreferencesCard
-                disabled={loading !== "idle"}
-                preference={notificationPreference}
-                onToggle={onToggleNotificationPreference}
-              />
-                </>
+              {mobileTab === "account" ? (
+                <AccountScreen
+                  user={session?.user}
+                  onSignOut={onSignOut}
+                  identity={identity}
+                  onNavigateTab={onSelectMobileTab}
+                />
               ) : null}
+
 
               {mobileTab === "groups" ? (
                 <>
@@ -1699,6 +1653,60 @@ export default function App() {
                 />
               ) : null}
 
+              {mobileTab === "cooperatives" ? (
+                <CooperativesCard
+                  cooperatives={cooperatives.cooperatives}
+                  currentUserId={session.user.id}
+                  disabled={loading !== "idle"}
+                  governanceReason={governanceReason}
+                  inviteEmail={inviteCooperativeEmail}
+                  isSubmitting={loading === "cooperative"}
+                  legalName={newCooperativeLegalName}
+                  myInvitations={myCooperativeInvitations.invitations}
+                  name={newCooperativeName}
+                  onCastVote={onCastCooperativeProposalVote}
+                  onCreate={onCreateCooperative}
+                  onInvite={onInviteCooperativeMember}
+                  onPromote={onPromoteCooperativeMember}
+                  onProposeDemotion={onProposeCooperativeDemotion}
+                  onProposeRemoval={onProposeCooperativeRemoval}
+                  onRespondToInvitation={onRespondToCooperativeInvitation}
+                  onSelect={onSelectCooperative}
+                  proposals={cooperativeProposals.proposals}
+                  registrationCertificateReference={newCooperativeCertificateReference}
+                  registrationNumber={newCooperativeRegistrationNumber}
+                  selectedCooperative={selectedCooperative}
+                  setGovernanceReason={setGovernanceReason}
+                  setInviteEmail={setInviteCooperativeEmail}
+                  setLegalName={setNewCooperativeLegalName}
+                  setName={setNewCooperativeName}
+                  setRegistrationCertificateReference={setNewCooperativeCertificateReference}
+                  setRegistrationNumber={setNewCooperativeRegistrationNumber}
+                  setTin={setNewCooperativeTin}
+                  tin={newCooperativeTin}
+                />
+              ) : null}
+
+              {mobileTab === "governance" ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardKicker}>Governance</Text>
+                  <Text style={styles.cardTitle}>Cooperative Votes & Proposals</Text>
+                  <Text style={styles.body}>View and cast votes on cooperative proposals, member decisions, and policy changes.</Text>
+                  {governanceProposals.proposals.length > 0 ? (
+                    <View>
+                      {governanceProposals.proposals.slice(0, 5).map((proposal) => (
+                        <View key={proposal.id} style={styles.card}>
+                          <Text style={styles.cardKicker}>{proposal.type}</Text>
+                          <Text style={styles.cardTitle}>Governance Proposal</Text>
+                          <Text style={styles.body}>State: {proposal.state}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={styles.emptyText}>No active proposals</Text>
+                  )}
+                </View>
+              ) : null}
 
               {mobileTab === "home" ? (
                 <>
@@ -2301,7 +2309,7 @@ function WalletHeroCard({
         </Text>
         <Pressable
           accessibilityRole="button"
-          onPress={() => onNavigate("profile")}
+          onPress={() => onNavigate("account")}
           style={[styles.primaryButton, { alignSelf: "flex-start", marginTop: 8 }]}
         >
           <Text style={styles.primaryButtonText}>Create wallet</Text>
@@ -3503,7 +3511,7 @@ function DashboardSummaryCard({
           <Text style={styles.dashboardActionText}>Groups</Text>
           <Text style={styles.dashboardActionValue}>{groups.length}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("profile")} style={styles.dashboardAction}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("account")} style={styles.dashboardAction}>
           <Text style={styles.dashboardActionText}>Verify</Text>
           <Text style={styles.dashboardActionValue}>{identityVerified ? "Done" : "Open"}</Text>
         </Pressable>

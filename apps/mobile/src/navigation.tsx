@@ -4,14 +4,16 @@ import { theme } from "./theme";
 
 export type MobileTab =
   | "home"
+  | "account"
+  | "wallet"
+  | "invoice"
+  | "tradecredit"
+  | "personal-lending"
   | "trust"
   | "groups"
-  | "profile"
-  | "reports"
-  | "wallet"
-  | "tradecredit"
-  | "invoice"
-  | "personal-lending";
+  | "cooperatives"
+  | "governance"
+  | "reports";
 
 export type CatTone =
   | "transport"
@@ -57,39 +59,57 @@ export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: 
 
 export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
   if (role === "GROUP_ADMIN") {
-    // Business account: Invoice is primary feature (most frequent use)
+    // Business traders: Home | Send Invoice | Trade Credit | Wallet | Account
     return [
+      { id: "home", label: "Home", icon: "🏠", tone: "software" },
       { id: "invoice", label: "Send Invoice", icon: "📄", tone: "software" },
-      { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
       { id: "tradecredit", label: "Trade", icon: "🤝", tone: "utilities" },
-      { id: "home", label: "Home", icon: "🏠", tone: "software" }
+      { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+      { id: "account", label: "Account", icon: "👤", tone: "neutral" }
     ];
   }
 
-  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
+  if (role === "COOPERATIVE_ADMIN") {
+    // Cooperative managers: Home | Cooperatives | Governance | Wallet | Account
+    return [
+      { id: "home", label: "Home", icon: "🏠", tone: "software" },
+      { id: "cooperatives", label: "Cooperatives", icon: "🏛️", tone: "office" },
+      { id: "governance", label: "Governance", icon: "🗳️", tone: "food" },
+      { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+      { id: "account", label: "Account", icon: "👤", tone: "neutral" }
+    ];
+  }
+
+  // INDIVIDUAL users: Home | Wallet | Personal Lending | Trust | Account
   return [
     { id: "home", label: "Home", icon: "🏠", tone: "software" },
     { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
     { id: "trust", label: "Trust", icon: "⭐", tone: "office" },
-    { id: "groups", label: groupsLabel, icon: "👥", tone: "food" }
+    { id: "account", label: "Account", icon: "👤", tone: "neutral" }
   ];
 }
 
 export function mobileOverflowFor(role: UserRole): MobileTabDef[] {
-  const groupsLabel = role === "COOPERATIVE_ADMIN" ? "Circles" : "Groups";
-  const base: MobileTabDef[] = [
-    { id: "profile", label: "Account", icon: "👤", tone: "neutral" },
-    { id: "groups", label: groupsLabel, icon: "👥", tone: "food" },
-    { id: "trust", label: "Trust & Score", icon: "⭐", tone: "office" },
-    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
-    { id: "reports", label: "My Reports", icon: "📋", tone: "transport" }
-  ];
-
-  if (role !== "GROUP_ADMIN") {
-    base.splice(4, 0, { id: "tradecredit", label: "Trade Credit", icon: "🤝", tone: "utilities" });
+  if (role === "GROUP_ADMIN") {
+    // Business traders: No overflow (all features in footer)
+    return [];
   }
 
-  return base;
+  if (role === "COOPERATIVE_ADMIN") {
+    // Cooperative managers: Groups, Reports
+    return [
+      { id: "groups", label: "Groups", icon: "👥", tone: "food" },
+      { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+    ];
+  }
+
+  // INDIVIDUAL users: Groups, Cooperatives, Reports
+  return [
+    { id: "groups", label: "Groups", icon: "👥", tone: "food" },
+    { id: "cooperatives", label: "Cooperatives", icon: "🏛️", tone: "office" },
+    { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+  ];
 }
 
 export function MobileOverflowMenu({
