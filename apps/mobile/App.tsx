@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useEffect, useRef, useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
   Dimensions,
@@ -290,6 +291,7 @@ function accountRoleLabel(role: UserRole) {
 }
 
 export default function App() {
+  const insets = useSafeAreaInsets();
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [registerStep, setRegisterStep] = useState<"type" | "form">("type");
   const [forgotStep, setForgotStep] = useState<"request" | "reset">("request");
@@ -2116,7 +2118,7 @@ export default function App() {
         </ScrollView>
       </KeyboardAvoidingView>
       {session ? (
-        <MobileTabBar activeTab={mobileTab} onSelectTab={onSelectMobileTab} tabs={primaryMobileTabs} />
+        <MobileTabBar activeTab={mobileTab} onSelectTab={onSelectMobileTab} tabs={primaryMobileTabs} bottomInset={insets.bottom} />
       ) : null}
       <StatusBar style="dark" />
     </SafeAreaView>

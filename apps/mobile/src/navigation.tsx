@@ -148,14 +148,16 @@ export function MobileOverflowMenu({
 export function MobileTabBar({
   activeTab,
   onSelectTab,
-  tabs
+  tabs,
+  bottomInset = 0
 }: {
   activeTab: MobileTab;
   onSelectTab: (tab: MobileTab) => void;
   tabs: MobileTabDef[];
+  bottomInset?: number;
 }) {
   return (
-    <View style={styles.tabBar}>
+    <View style={[styles.tabBar, { paddingBottom: bottomInset }]}>
       {tabs.map((tab) => {
         const active = activeTab === tab.id;
         const badge = catBadgeStyle(tab.tone);
@@ -239,7 +241,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     flexDirection: "row",
     gap: 0,
-    paddingBottom: Platform.OS === "android" ? 50 : 8,
     paddingHorizontal: 0,
     paddingTop: 8,
     paddingLeft: 0,
