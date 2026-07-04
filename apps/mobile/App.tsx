@@ -3,7 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useEffect, useRef, useState } from "react";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets, SafeAreaProvider } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
   Dimensions,
@@ -290,7 +290,7 @@ function accountRoleLabel(role: UserRole) {
   }
 }
 
-export default function App() {
+function AppContent() {
   const insets = useSafeAreaInsets();
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [registerStep, setRegisterStep] = useState<"type" | "form">("type");
@@ -2122,6 +2122,14 @@ export default function App() {
       ) : null}
       <StatusBar style="dark" />
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
   );
 }
 
