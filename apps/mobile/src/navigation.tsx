@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { UserRole } from "@assist/shared";
 import { theme } from "./theme";
 
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     flexDirection: "row",
     gap: 0,
-    paddingBottom: 20,
+    paddingBottom: Platform.OS === "android" ? 50 : 8,
     paddingHorizontal: 0,
     paddingTop: 8,
     paddingLeft: 0,
