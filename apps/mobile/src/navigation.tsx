@@ -156,8 +156,10 @@ export function MobileTabBar({
   tabs: MobileTabDef[];
   bottomInset?: number;
 }) {
+  // Android needs full safe area padding for nav bar; iOS doesn't
+  const paddingBottom = Platform.OS === "android" ? bottomInset : 8;
   return (
-    <View style={[styles.tabBar, { paddingBottom: bottomInset }]}>
+    <View style={[styles.tabBar, { paddingBottom }]}>
       {tabs.map((tab) => {
         const active = activeTab === tab.id;
         const badge = catBadgeStyle(tab.tone);
