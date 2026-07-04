@@ -37,14 +37,7 @@ export function WalletScreen({
 }) {
   const [action, setAction] = useState<WalletAction | null>(null);
 
-  const summary = transactions.reduce(
-    (acc, tx) => {
-      if (tx.type === "CREDIT") acc.credits += tx.amount;
-      else acc.debits += tx.amount;
-      return acc;
-    },
-    { credits: 0, debits: 0 }
-  );
+  const groupedTransactions = groupTransactionsByTime(transactions);
 
   if (!hasWallet) {
     return (
@@ -76,17 +69,6 @@ export function WalletScreen({
         <Text style={styles.heroEyebrow}>Available balance</Text>
         <Text style={styles.heroAmount}>NGN {balance.toLocaleString()}</Text>
 
-        <View style={styles.stats}>
-          <View>
-            <Text style={styles.statsLabel}>Total in</Text>
-            <Text style={styles.statsValue}>NGN {summary.credits.toLocaleString()}</Text>
-          </View>
-          <View style={styles.statsDivider} />
-          <View>
-            <Text style={styles.statsLabel}>Total out</Text>
-            <Text style={styles.statsValue}>NGN {summary.debits.toLocaleString()}</Text>
-          </View>
-        </View>
 
         <View style={styles.actions}>
           <WalletActionButton
@@ -170,7 +152,6 @@ export function WalletScreen({
         </View>
       ) : null}
 
-      <Text style={styles.historyHeading}>Transaction history</Text>
       {transactions.length === 0 ? (
         <View style={styles.emptyState}>
           <View style={styles.emptyStateIcon}>
@@ -180,27 +161,32 @@ export function WalletScreen({
           <Text style={styles.emptyStateBody}>Once you fund or use your wallet, the ledger will populate here.</Text>
         </View>
       ) : (
-        transactions.map((tx) => {
-          const label = describeTransaction(tx);
-          const badge = catBadgeStyle(transactionTone(label));
-          const isCredit = tx.type === "CREDIT";
-          return (
-            <View key={tx.id} style={styles.historyRow}>
-              <View style={[styles.badge, { backgroundColor: badge.backgroundColor }]}>
-                <Text style={[styles.badgeText, { color: badge.color }]}>{transactionGlyph(label)}</Text>
-              </View>
-              <View style={styles.historyText}>
-                <Text style={styles.historyTitle}>{label}</Text>
-                <Text style={styles.historyMeta}>
-                  {new Date(tx.createdAt).toLocaleString()} / {tx.status}
-                </Text>
-              </View>
-              <Text style={[styles.historyAmount, isCredit && styles.historyAmountCredit]}>
-                {isCredit ? "+" : "-"}NGN {tx.amount.toLocaleString()}
-              </Text>
-            </View>
-          );
-        })
+        Object.entries(groupedTransactions).map(([period, txs]) => (
+          <View key={period}>
+            <Text style={styles.periodHeading}>{period}</Text>
+            {txs.map((tx) => {
+              const label = describeTransaction(tx);
+              const badge = catBadgeStyle(transactionTone(label));
+              const isCredit = tx.type === "CREDIT";
+              return (
+                <View key={tx.id} style={styles.historyRow}>
+                  <View style={[styles.badge, { backgroundColor: badge.backgroundColor }]}>
+                    <Text style={[styles.badgeText, { color: badge.color }]}>{transactionGlyph(label)}</Text>
+                  </View>
+                  <View style={styles.historyText}>
+                    <Text style={styles.historyTitle}>{label}</Text>
+                    <Text style={styles.historyMeta}>
+                      {new Date(tx.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • {tx.status}
+                    </Text>
+                  </View>
+                  <Text style={[styles.historyAmount, isCredit && styles.historyAmountCredit]}>
+                    {isCredit ? "+" : "-"}NGN {tx.amount.toLocaleString()}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))
       )}
     </View>
   );
@@ -261,6 +247,37 @@ function transactionGlyph(label: string) {
   if (label.includes("P2P") || label.includes("Lending")) return "L";
   if (label.includes("Trade")) return "T";
   return ".";
+}
+
+function groupTransactionsByTime(transactions: WalletTransactionsListResponse["transactions"]) {
+  const groups: Record<string, typeof transactions> = {};
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const weekAgo = new Date(today);
+  weekAgo.setDate(weekAgo.getDate() - 7);
+
+  for (const tx of transactions) {
+    const txDate = new Date(tx.createdAt);
+    const txDateOnly = new Date(txDate.getFullYear(), txDate.getMonth(), txDate.getDate());
+    let period: string;
+
+    if (txDateOnly.getTime() === today.getTime()) {
+      period = "Today";
+    } else if (txDateOnly.getTime() === yesterday.getTime()) {
+      period = "Yesterday";
+    } else if (txDate > weekAgo) {
+      period = "This Week";
+    } else {
+      period = "Older";
+    }
+
+    if (!groups[period]) groups[period] = [];
+    groups[period].push(tx);
+  }
+
+  return groups;
 }
 
 const styles = StyleSheet.create({
@@ -514,6 +531,15 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     marginTop: 8
   },
+  periodHeading: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+    marginBottom: 8,
+    marginTop: 16,
+    textTransform: "uppercase"
+  },
   historyMeta: {
     color: theme.onSurfaceVariant,
     fontSize: 12,
@@ -588,34 +614,5 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     marginTop: 12
-  },
-  stats: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.12)",
-    borderRadius: 14,
-    flexDirection: "row",
-    gap: 20,
-    marginBottom: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10
-  },
-  statsDivider: {
-    backgroundColor: "rgba(255,255,255,0.22)",
-    height: 28,
-    width: 1
-  },
-  statsLabel: {
-    color: "rgba(255,255,255,0.78)",
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    textTransform: "uppercase"
-  },
-  statsValue: {
-    color: theme.onPrimary,
-    fontSize: 15,
-    fontWeight: "800",
-    marginTop: 2
   }
 });

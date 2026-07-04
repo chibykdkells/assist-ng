@@ -1455,17 +1455,6 @@ function AppContent() {
 
               {mobileTab === "groups" ? (
                 <>
-              <View style={styles.mobileIntroBanner}>
-                <View style={styles.mobileIntroIcon}><Text style={styles.mobileIntroIconText}>◉</Text></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.mobileIntroTitle}>Save together with people you trust</Text>
-                  <Text style={styles.mobileIntroBody}>
-                    Family, friends, church members, market traders — pool money for rotating contribution cycles
-                    (esusu), occasions, or any shared purpose.
-                  </Text>
-                </View>
-              </View>
-
               {!groupCreateOpen ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1532,46 +1521,11 @@ function AppContent() {
                 setJoinMessage={setJoinMessage}
                 setJoinAdminFeeMode={setJoinAdminFeeMode}
               />
-
-              <CooperativesCard
-                cooperatives={cooperatives.cooperatives}
-                currentUserId={session.user.id}
-                disabled={loading !== "idle"}
-                governanceReason={governanceReason}
-                inviteEmail={inviteCooperativeEmail}
-                isSubmitting={loading === "cooperative"}
-                legalName={newCooperativeLegalName}
-                myInvitations={myCooperativeInvitations.invitations}
-                name={newCooperativeName}
-                onCastVote={onCastCooperativeProposalVote}
-                onCreate={onCreateCooperative}
-                onInvite={onInviteCooperativeMember}
-                onPromote={onPromoteCooperativeMember}
-                onProposeDemotion={onProposeCooperativeDemotion}
-                onProposeRemoval={onProposeCooperativeRemoval}
-                onRespondToInvitation={onRespondToCooperativeInvitation}
-                onSelect={onSelectCooperative}
-                proposals={cooperativeProposals.proposals}
-                registrationCertificateReference={newCooperativeCertificateReference}
-                registrationNumber={newCooperativeRegistrationNumber}
-                selectedCooperative={selectedCooperative}
-                setGovernanceReason={setGovernanceReason}
-                setInviteEmail={setInviteCooperativeEmail}
-                setLegalName={setNewCooperativeLegalName}
-                setName={setNewCooperativeName}
-                setRegistrationCertificateReference={setNewCooperativeCertificateReference}
-                setRegistrationNumber={setNewCooperativeRegistrationNumber}
-                setTin={setNewCooperativeTin}
-                tin={newCooperativeTin}
-              />
                 </>
               ) : null}
 
               {mobileTab === "trust" ? (
-                <>
-              <ScoreCard score={assistScore} />
-              <TrustExplainerAccordion />
-                </>
+                <ScoreCard score={assistScore} />
               ) : null}
 
               {mobileTab === "reports" ? (
@@ -1712,151 +1666,43 @@ function AppContent() {
 
               {mobileTab === "home" ? (
                 <>
-              {(() => {
-                const hasWallet = Boolean(wallet?.wallet);
-                const trustScore = assistScore?.score.score ?? null;
-                if (!hasWallet) {
-                  return (
-                    <AlertBanner
-                      body="Your wallet powers contributions, lending repayments, and payouts. It takes a minute."
-                      title="Complete your wallet setup"
-                      tone="info"
+                  {(() => {
+                    const hasWallet = Boolean(wallet?.wallet);
+                    if (!hasWallet) {
+                      return (
+                        <AlertBanner
+                          body="Your wallet powers contributions, lending repayments, and payouts. It takes a minute."
+                          title="Complete your wallet setup"
+                          tone="info"
+                        />
+                      );
+                    }
+                    return null;
+                  })()}
+
+                  <WalletHeroCard
+                    accountType={session.user.role === "GROUP_ADMIN" ? "BUSINESS" : "INDIVIDUAL"}
+                    balance={wallet?.wallet?.balance ?? 0}
+                    hasWallet={Boolean(wallet?.wallet)}
+                    onNavigate={setMobileTab}
+                  />
+
+                  {session.user.role === "GROUP_ADMIN" ? (
+                    <BusinessDashboardCard assistScore={assistScore} onNavigate={setMobileTab} user={session.user} agreements={myTradeCreditAgreements.agreements} userId={session.user.id} />
+                  ) : session.user.role === "COOPERATIVE_ADMIN" ? (
+                    <CooperativeDashboardCard groups={groups} onNavigate={setMobileTab} user={session.user} />
+                  ) : (
+                    <DashboardSummaryCard
+                      assistScore={assistScore}
+                      groups={groups}
+                      identityVerified={Boolean(identity?.verification.identityVerified)}
+                      notifications={notifications}
+                      onNavigate={setMobileTab}
+                      user={session.user}
                     />
-                  );
-                }
-                if (trustScore !== null && trustScore < 40) {
-                  return (
-                    <AlertBanner
-                      actionLabel="View steps"
-                      body="Complete the next verification level and make contributions on time to raise it."
-                      onAction={() => setMobileTab("trust")}
-                      title="Your Trust Score is below 40"
-                      tone="warning"
-                    />
-                  );
-                }
-                if (trustScore !== null && trustScore >= 70) {
-                  return (
-                    <AlertBanner
-                      body={`Your ATS is ${trustScore} / 100. Keep contributions on time to stay above 70.`}
-                      title="You're building strong trust"
-                      tone="success"
-                    />
-                  );
-                }
-                return null;
-              })()}
-              <WalletHeroCard
-                accountType={session.user.role === "GROUP_ADMIN" ? "BUSINESS" : "INDIVIDUAL"}
-                balance={wallet?.wallet?.balance ?? 0}
-                hasWallet={Boolean(wallet?.wallet)}
-                onNavigate={setMobileTab}
-              />
-              {session.user.role === "GROUP_ADMIN" ? (
-                <BusinessDashboardCard assistScore={assistScore} onNavigate={setMobileTab} user={session.user} agreements={myTradeCreditAgreements.agreements} userId={session.user.id} />
-              ) : session.user.role === "COOPERATIVE_ADMIN" ? (
-                <CooperativeDashboardCard groups={groups} onNavigate={setMobileTab} user={session.user} />
-              ) : (
-                <DashboardSummaryCard
-                  assistScore={assistScore}
-                  groups={groups}
-                  identityVerified={Boolean(identity?.verification.identityVerified)}
-                  notifications={notifications}
-                  onNavigate={setMobileTab}
-                  user={session.user}
-                />
-              )}
+                  )}
 
-              <AdminWorkspaceCard
-                disabled={loading !== "idle"}
-                groupDetail={selectedGroupDetail}
-                isSubmitting={loading === "admin"}
-                onStartGroup={onStartSelectedGroup}
-                role={session.user.role}
-                userId={session.user.id}
-              />
-
-              <CycleReadinessCard
-                currentCycle={currentCycle}
-                cycles={cycles}
-                disabled={loading !== "idle"}
-                groupDetail={selectedGroupDetail}
-                isPaying={loading === "pay"}
-                lastPayment={lastPayment}
-                onPay={currentCycle ? () => onPay(currentCycle.id) : undefined}
-                selectedGroup={selectedGroup}
-                userId={session.user.id}
-              />
-
-              {cycles.length > 1 ? (
-                <View style={styles.card}>
-                  <Text style={styles.cardKicker}>Cycle history</Text>
-                  {cycles.map((cycle) => (
-                    <StatusRow
-                      key={cycle.id}
-                      label={`Cycle ${cycle.cycleNumber}`}
-                      value={`${cycle.state} / NGN ${cycle.collectedTotal.toLocaleString()}`}
-                    />
-                  ))}
-                </View>
-              ) : null}
-
-              {governanceProposals.proposals.length ? (
-                <View style={styles.card}>
-                  <Text style={styles.cardKicker}>Governance votes</Text>
-                  {governanceProposals.proposals.map((proposal) => {
-                    const memberNames = new Map(
-                      (selectedGroupDetail?.members ?? []).map((member) => [member.userId, member.name])
-                    );
-                    const hasVoted = proposal.votes.some((vote) => vote.userId === session.user.id);
-                    const isExit = proposal.type === "MEMBER_EXIT";
-
-                    return (
-                      <View key={proposal.id} style={styles.governanceProposal}>
-                        <StatusRow label="Type" value={isExit ? "Exceptional exit" : "Payout order change"} />
-                        <StatusRow label="Status" value={proposal.state} pill />
-                        {isExit ? (
-                          <>
-                            <StatusRow
-                              label="Member"
-                              value={proposal.targetUserName ?? memberNames.get(proposal.targetUserId ?? "") ?? proposal.targetUserId ?? ""}
-                            />
-                            <StatusRow label="Reason" value={proposal.reason ?? ""} />
-                          </>
-                        ) : (
-                          <StatusRow
-                            label="Proposed order"
-                            value={proposal.proposedOrder.map((userId) => memberNames.get(userId) ?? userId).join(" -> ")}
-                          />
-                        )}
-                        <StatusRow label="Approvals" value={`${proposal.tally.approve}/${proposal.quorumRequired}`} />
-                        {proposal.state === "OPEN" ? (
-                          <View style={styles.governanceVoteRow}>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={loading !== "idle" || hasVoted}
-                              onPress={() => onCastVote(proposal.id, "APPROVE")}
-                              style={[styles.secondaryButton, (loading !== "idle" || hasVoted) && styles.buttonDisabled]}
-                            >
-                              <Text style={styles.secondaryButtonText}>
-                                {hasVoted ? "Voted" : isExit ? "Continue without member" : "Approve"}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={loading !== "idle" || hasVoted}
-                              onPress={() => onCastVote(proposal.id, "REJECT")}
-                              style={[styles.secondaryButton, (loading !== "idle" || hasVoted) && styles.buttonDisabled]}
-                            >
-                              <Text style={styles.secondaryButtonText}>{isExit ? "Terminate group" : "Reject"}</Text>
-                            </Pressable>
-                          </View>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : null}
+                  <View style={{ height: 20 }} />
                 </>
               ) : null}
             </>
@@ -2568,16 +2414,6 @@ function InvoiceScreen({
 
   return (
     <View>
-      <View style={styles.mobileIntroBanner}>
-        <View style={styles.mobileIntroIcon}><Text style={styles.mobileIntroIconText}>📄</Text></View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.mobileIntroTitle}>Process receipts & invoices</Text>
-          <Text style={styles.mobileIntroBody}>
-            Scan or enter customer details. Auto-create payment plans & send WhatsApp.
-          </Text>
-        </View>
-      </View>
-
       {/* CHOICE MODE: Pick scan or manual */}
       {mode === "choice" ? (
         <View>
@@ -2774,7 +2610,7 @@ function TradeCreditScreen({
   isProposing: boolean;
   prefill?: TradeCreditPrefill | null;
 }) {
-  type Filter = "all" | "active" | "supplying" | "buying" | "completed";
+  type Filter = "all" | "active";
   const [filter, setFilter] = useState<Filter>("all");
   const [proposeOpen, setProposeOpen] = useState(false);
   const [buyerEmail, setBuyerEmail] = useState("");
@@ -2838,12 +2674,8 @@ function TradeCreditScreen({
   );
 
   const filtered = agreements.filter((a) => {
-    const isSupplier = a.supplierId === currentUserId;
     if (filter === "all") return true;
     if (filter === "active") return a.status === "ACTIVE" || a.status === "PROPOSED";
-    if (filter === "supplying") return isSupplier;
-    if (filter === "buying") return !isSupplier;
-    if (filter === "completed") return a.status === "COMPLETED";
     return true;
   });
 
@@ -2857,38 +2689,9 @@ function TradeCreditScreen({
 
   return (
     <View>
-      <View style={styles.lendingSummaryStrip}>
-        <View style={[styles.lendingSummaryCard, styles.lendingSummaryFeature]}>
-          <Text style={styles.lendingSummaryEyebrowLight}>OUTSTANDING</Text>
-          <Text style={styles.lendingSummaryValueLight}>₦{stats.outstanding.toLocaleString()}</Text>
-          <Text style={styles.lendingSummaryFootLight}>
-            {stats.active} active agreement{stats.active === 1 ? "" : "s"}
-          </Text>
-        </View>
-        <View style={styles.lendingSummaryRow}>
-          <View style={styles.lendingSummaryCard}>
-            <Text style={styles.lendingSummaryEyebrow}>RECEIVABLE</Text>
-            <Text style={styles.lendingSummaryValue}>₦{stats.receivable.toLocaleString()}</Text>
-          </View>
-          <View style={styles.lendingSummaryCard}>
-            <Text style={styles.lendingSummaryEyebrow}>PAYABLE</Text>
-            <Text style={styles.lendingSummaryValue}>₦{stats.payable.toLocaleString()}</Text>
-          </View>
-        </View>
-      </View>
-
       <View style={styles.tradeCreateMobileCard}>
-        <Text style={styles.tradeCreateKicker}>New trade agreement</Text>
-        <Text style={styles.tradeCreateTitle}>Create a formal buyer credit</Text>
-        <Text style={styles.tradeCreateBody}>
-          Record customer details, goods supplied, repayment date, and buyer acceptance under Assist NG trade-credit rules.
-        </Text>
-
-        <View style={styles.tradeSupplierBadge}>
-          <Text style={styles.tradeSupplierBadgeKicker}>Issuing entity</Text>
-          <Text style={styles.tradeSupplierBadgeTitle}>Assist NG verified supplier</Text>
-          <Text style={styles.tradeSupplierBadgeBody}>Agreement history contributes to buyer Trust Score outcomes.</Text>
-        </View>
+        <Text style={styles.tradeCreateKicker}>New agreement</Text>
+        <Text style={styles.tradeCreateTitle}>Create trade credit</Text>
 
         <Field
           keyboardType="email-address"
@@ -2932,13 +2735,6 @@ function TradeCreditScreen({
           </View>
           <Text style={styles.tradeToggleState}>{whatsappOptIn ? "On" : "Off"}</Text>
         </Pressable>
-        <View style={styles.tradeRiskMobileCard}>
-          <Text style={styles.tradeCreateKicker}>Risk projection</Text>
-          <Text style={styles.tradeRiskMobileTitle}>Buyer acceptance required</Text>
-          <Text style={styles.tradeCreateBody}>
-            Repayment, default, and completion events will be written to the Trust Score ledger.
-          </Text>
-        </View>
         {formError ? (
           <View style={styles.alertBanner}>
             <View style={styles.alertBannerIcon}>
@@ -2994,22 +2790,6 @@ function TradeCreditScreen({
         </View>
       ) : null}
 
-      <View style={styles.tradeInvoiceMobileCard}>
-        <Text style={styles.tradeCreateKicker}>Review digital invoice</Text>
-        <View style={styles.tradeInvoicePreviewMobile}>
-          <View style={styles.tradeInvoicePaperMobile}>
-            <Text style={styles.tradeInvoicePaperKicker}>Invoice</Text>
-            <Text style={styles.tradeInvoicePaperTitle}>{goodsDescription || "Goods supplied on credit"}</Text>
-            <Text style={styles.tradeInvoicePaperMeta}>NGN {Number(creditAmount || 0).toLocaleString()}</Text>
-          </View>
-        </View>
-        <View style={styles.tradeInvoiceBreakdownMobile}>
-          <Text style={styles.tradeSuccessMobileLabel}>Parsed invoice amount</Text>
-          <Text style={styles.tradeInvoiceAmountMobile}>NGN {Number(creditAmount || 0).toLocaleString()}</Text>
-          <Text style={styles.tradeCreateBody}>Buyer acceptance and repayment history will be logged to Trust Score.</Text>
-        </View>
-      </View>
-
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -3020,9 +2800,6 @@ function TradeCreditScreen({
           [
             ["all", "All"],
             ["active", "Active"],
-            ["supplying", "Supplying"],
-            ["buying", "Buying"],
-            ["completed", "Completed"],
           ] as const
         ).map(([key, label]) => {
           const active = filter === key;
