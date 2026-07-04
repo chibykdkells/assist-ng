@@ -1524,10 +1524,6 @@ function AppContent() {
                 </>
               ) : null}
 
-              {mobileTab === "trust" ? (
-                <ScoreCard score={assistScore} />
-              ) : null}
-
               {mobileTab === "reports" ? (
                 <ReportsCard
                   category={reportCategory}
@@ -1539,6 +1535,10 @@ function AppContent() {
                   setCategory={setReportCategory}
                   setDescription={setReportDescription}
                 />
+              ) : null}
+
+              {mobileTab === "trust" ? (
+                <ScoreCard score={assistScore} />
               ) : null}
 
               {mobileTab === "personal-lending" ? (
