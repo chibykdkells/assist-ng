@@ -239,17 +239,19 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     flexDirection: "row",
     gap: 0,
-    paddingBottom: 8,
+    paddingBottom: 20,
     paddingHorizontal: 0,
-    paddingTop: 8
+    paddingTop: 8,
+    paddingLeft: 0,
+    paddingRight: 0
   },
   tabButton: {
     alignItems: "center",
     flex: 1,
-    gap: 2,
+    gap: 1,
     justifyContent: "center",
-    paddingVertical: 4,
-    paddingHorizontal: 0,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
     borderRightColor: theme.outlineVariant,
     borderRightWidth: 1
   },
@@ -257,6 +259,8 @@ const styles = StyleSheet.create({
     color: theme.onSurfaceVariant,
     fontSize: 10,
     fontWeight: "700",
-    marginTop: 2
+    textAlign: "center",
+    marginTop: 2,
+    maxWidth: "90%"
   }
 });
