@@ -396,15 +396,109 @@ body {
   color: var(--on-surface-variant);
 }
 
+/* Mobile top bar + drawer overlay: hidden on desktop, shown under 900px. */
+.app-mobilebar {
+  display: none;
+}
+
+.app-drawer-overlay {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
+    /* Explicit rows: sticky top bar sized to its content, main fills the
+       rest. Without this the shell's `min-height: 100vh` + default
+       `align-content: stretch` distributes leftover space into the auto
+       rows on short pages, inflating the top-bar row (e.g. ~62px -> ~112px
+       on /customers). Content-heavy pages hid the bug because they had no
+       leftover space. */
+    grid-template-rows: auto 1fr;
   }
-  .app-sidebar {
-    position: static;
-    height: auto;
-    border-right: 0;
+
+  /* Sticky mobile top bar with the hamburger. */
+  .app-mobilebar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    padding: 10px 16px;
+    background: var(--surface-container-lowest);
     border-bottom: 1px solid var(--outline-variant);
+  }
+
+  .app-mobilebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    font-size: 15px;
+  }
+
+  .app-mobilebar-burger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--outline-variant);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--on-surface);
+    font-size: 18px;
+    cursor: pointer;
+  }
+
+  /* Sidebar becomes an off-canvas slide-in drawer. */
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    width: min(84vw, 320px);
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    border-right: 1px solid var(--outline-variant);
+    border-bottom: 0;
+    box-shadow: 0 12px 40px rgba(0, 28, 100, 0.18);
+  }
+
+  .app-shell.menu-open .app-sidebar {
+    transform: translateX(0);
+  }
+
+  .app-drawer-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.42);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .app-shell.menu-open .app-drawer-overlay {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .app-main {
+    padding: 20px 16px 56px;
+  }
+
+  .app-main-title {
+    font-size: 22px;
+  }
+
+  /* The notification bell lives in the mobile top bar; hide the duplicate
+     that sits in the page header on mobile. */
+  .app-main-header-tools .notification-bell-wrap {
+    display: none;
   }
 }
 
@@ -430,7 +524,11 @@ body {
   .auth-shell {
     grid-template-columns: 1fr;
   }
-  .auth-hero {
+  /* Specificity bump (.auth-shell .auth-hero) is deliberate: the base
+     `.auth-hero { display: grid }` rule appears later in this file, so a
+     bare `.auth-hero { display: none }` here loses on source order and the
+     desktop hero column keeps rendering on mobile, blowing out the layout. */
+  .auth-shell .auth-hero {
     display: none;
   }
 }
@@ -1411,6 +1509,30 @@ body {
   transition: width 220ms;
 }
 
+.lending-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lending-card-action {
+  min-height: 42px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.lending-repay-row {
+  display: grid;
+  gap: 8px;
+}
+
+.lending-repay-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
 @media (max-width: 720px) {
   .lending-summary-grid {
     grid-template-columns: 1fr;
@@ -1422,6 +1544,9 @@ body {
   .lending-filter-pills {
     width: 100%;
     overflow-x: auto;
+  }
+  .lending-repay-controls {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1952,6 +2077,36 @@ body {
   font-size: 13px;
   font-weight: 800;
   color: var(--primary);
+}
+
+/* On mobile the quick-view cards are full width. The default icon-on-top
+   vertical stack leaves the text hugging the left with a big empty gutter on
+   the right. Switch to a horizontal media layout — icon in a left column,
+   text filling the remaining width — so the card content spans the card. */
+@media (max-width: 720px) {
+  .dashboard-quick-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 4px;
+    align-items: start;
+    min-height: 0;
+    padding: 18px 20px;
+  }
+
+  .dashboard-quick-icon {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .dashboard-quick-card > :not(.dashboard-quick-icon) {
+    grid-column: 2;
+    margin-top: 0;
+  }
+
+  .dashboard-quick-value {
+    font-size: 34px;
+  }
 }
 
 .dashboard-quick-card--score .dashboard-quick-icon {
@@ -3319,7 +3474,9 @@ p {
     visibility: hidden;
   }
   #invoice-doc,
-  #invoice-doc * {
+  #invoice-doc *,
+  #agreement-pdf-doc,
+  #agreement-pdf-doc * {
     visibility: visible;
   }
   #invoice-doc {
@@ -3329,6 +3486,18 @@ p {
     width: 100%;
     box-shadow: none;
     border-radius: 0;
+  }
+  #agreement-pdf-doc {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .agreement-pdf-toolbar {
+    display: none !important;
   }
 }
 
@@ -3436,6 +3605,354 @@ textarea:focus {
   margin: 0;
   color: var(--on-error-container);
   font-size: 14px;
+}
+
+.form-success {
+  margin: 0;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.review-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(11, 31, 51, 0.42);
+}
+
+.review-panel {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  box-shadow: 0 22px 56px rgba(0, 28, 100, 0.22);
+  padding: 22px;
+}
+
+.review-panel-head,
+.review-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.review-panel-head h2 {
+  margin: 0 0 4px;
+  font-size: 24px;
+}
+
+.review-panel-head small,
+.review-meta-grid span {
+  color: var(--on-surface-variant);
+}
+
+.review-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.review-meta-grid > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-container-low);
+}
+
+.review-meta-grid span {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.review-delivery-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: var(--surface-container-lowest);
+}
+
+.review-delivery-list > span {
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.review-delivery-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.review-delivery-row small {
+  color: var(--on-surface-variant);
+}
+
+.review-immutable-note {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.review-items {
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.review-items-head,
+.review-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 70px 100px 110px;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px;
+}
+
+.review-items-head {
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.review-item-row + .review-item-row {
+  border-top: 1px solid var(--outline-variant);
+}
+
+.review-actions {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.document-row-button {
+  width: 100%;
+  border: 1px solid var(--outline-variant, #c8d6e5);
+  background: var(--surface-container-lowest, #fff);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.document-row-button:hover {
+  border-color: var(--primary);
+  background: var(--surface-container-low);
+}
+
+.agreement-pdf-page {
+  min-height: 100vh;
+  padding: 28px 16px 48px;
+  background: #e8eef6;
+  color: #0b1f33;
+}
+
+.agreement-pdf-toolbar {
+  width: min(880px, 100%);
+  margin: 0 auto 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+
+.agreement-pdf-toolbar > div {
+  display: grid;
+  gap: 4px;
+}
+
+.agreement-pdf-toolbar span,
+.agreement-pdf-state {
+  color: #526578;
+  font-size: 13px;
+}
+
+.agreement-pdf-sheet {
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 42px;
+  border: 1px solid #c8d6e5;
+  background: #ffffff;
+  box-shadow: 0 16px 42px rgba(0, 28, 100, 0.12);
+}
+
+.agreement-pdf-head,
+.agreement-pdf-parties,
+.agreement-pdf-summary,
+.agreement-pdf-footer {
+  display: grid;
+  gap: 12px;
+}
+
+.agreement-pdf-head {
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  padding-bottom: 18px;
+  border-bottom: 3px solid #003087;
+}
+
+.agreement-pdf-head p,
+.agreement-pdf-summary span,
+.agreement-pdf-parties span,
+.agreement-pdf-footer span {
+  margin: 0;
+  color: #526578;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.agreement-pdf-head h1 {
+  margin: 4px 0 0;
+  font-size: 26px;
+}
+
+.agreement-pdf-badge {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  min-width: 86px;
+  padding: 10px 12px;
+  border: 1px solid #c8d6e5;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.agreement-pdf-badge span {
+  color: #526578;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.agreement-pdf-badge strong {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.agreement-pdf-parties {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.agreement-pdf-footer > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #d8e2ef;
+  background: #f8fbff;
+}
+
+/* Parties: clean two-column blocks, no boxes */
+.agreement-pdf-parties > div {
+  display: grid;
+  gap: 3px;
+  padding: 0;
+}
+
+/* Summary: compact label-left / value-right rows with thin dividers */
+.agreement-pdf-summary {
+  display: block;
+  margin: 20px 0 24px;
+  border-top: 1px solid #e6edf6;
+}
+
+.agreement-pdf-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 2px;
+  border-bottom: 1px solid #eef3f9;
+}
+
+.agreement-pdf-summary span {
+  white-space: nowrap;
+}
+
+.agreement-pdf-parties strong {
+  font-size: 15px;
+}
+
+.agreement-pdf-summary strong {
+  font-size: 14px;
+  text-align: right;
+}
+
+.agreement-pdf-parties small {
+  color: #526578;
+}
+
+.agreement-pdf-body {
+  padding-top: 4px;
+  font-size: 13px;
+  line-height: 1.62;
+}
+
+.agreement-pdf-body p {
+  margin: 0 0 9px;
+}
+
+.agreement-pdf-footer {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid #c8d6e5;
+}
+
+.agreement-pdf-footer strong {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .review-meta-grid,
+  .review-delivery-row,
+  .review-items-head,
+  .review-item-row {
+    grid-template-columns: 1fr;
+  }
+
+  .review-delivery-row {
+    display: grid;
+  }
+
+  .agreement-pdf-toolbar,
+  .agreement-pdf-head {
+    grid-template-columns: 1fr;
+  }
+
+  .agreement-pdf-sheet {
+    padding: 24px;
+  }
+
+  .agreement-pdf-parties,
+  .agreement-pdf-summary {
+    grid-template-columns: 1fr;
+  }
 }
 
 .section-header {
@@ -5093,7 +5610,7 @@ textarea:focus {
 
 .trade-create-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 0.95fr);
   gap: 16px;
   align-items: start;
   margin-bottom: 22px;
@@ -5198,6 +5715,83 @@ textarea:focus {
   gap: 12px;
 }
 
+.trade-document-preview {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.trade-document-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.trade-document-toolbar strong {
+  display: block;
+  color: var(--on-surface);
+  font-size: 18px;
+}
+
+.trade-document-status {
+  border-radius: 999px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 5px 10px;
+  text-transform: uppercase;
+}
+
+.trade-document-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.trade-document-meta > div {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.trade-document-meta span,
+.trade-document-meta small {
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.trade-document-meta strong {
+  color: var(--on-surface);
+  font-size: 14px;
+}
+
+.trade-document-body {
+  min-height: 520px;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #ffffff;
+  border: 1px solid var(--outline-variant);
+  border-radius: 6px;
+  color: #0b1f33;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 22px;
+}
+
 .trade-trust-card,
 .trade-risk-card {
   display: grid;
@@ -5272,6 +5866,36 @@ textarea:focus {
   color: var(--on-surface-variant);
   font-size: 12px;
 }
+.trade-create-actions {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.trade-consent-note {
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.trade-generate-btn {
+  width: 100%;
+  min-height: 46px;
+  font-size: 15px;
+}
+.whatsapp-btn {
+  background: #25d366;
+  border-color: #25d366;
+  color: #05391b;
+  font-weight: 800;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.whatsapp-btn:hover {
+  background: #1fbe5b;
+  border-color: #1fbe5b;
+}
 
 .trade-success-panel {
   display: grid;
@@ -5283,6 +5907,23 @@ textarea:focus {
   border-radius: 8px;
   background: var(--surface-container-lowest);
   text-align: center;
+}
+
+.success-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(11, 31, 51, 0.42);
+}
+
+.success-modal-card {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  box-shadow: 0 24px 80px rgba(0, 28, 100, 0.24);
 }
 
 .trade-success-mark {
@@ -5467,38 +6108,28 @@ textarea:focus {
     display: grid;
   }
 
-  .app-sidebar {
+  .trade-document-preview {
     position: static;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: auto;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--outline-variant);
-    padding: 8px 12px;
+    max-height: none;
   }
 
-  .app-nav {
-    display: flex;
-    gap: 8px;
+  .trade-document-meta {
+    grid-template-columns: 1fr;
   }
 
-  .app-main {
-    padding: 0 16px 24px;
-  }
-
-  .app-header {
-    margin: 0 -16px 18px;
-    padding: 0 16px;
-  }
+  /* Sidebar/main mobile behavior is handled by the drawer rules in the
+     max-width: 900px block above — do not re-style .app-sidebar here. */
 
   .dashboard-spotlight,
   .trust-foundation-card,
   .dashboard-group-grid,
   .business-kpi-grid,
   .business-action-row,
-  .business-growth-panel {
+  .business-growth-panel,
+  /* Quick-view tiles: the base grid uses auto-fit minmax(240px, 1fr), which
+     still packs 2 columns on larger phones / landscape (~510-900px content).
+     Force a single vertical stack on mobile so each card is full width. */
+  .dashboard-quick-grid {
     grid-template-columns: 1fr;
   }
 
