@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type { GroupsListResponse } from "@assist/shared";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { ContributionFrequency, GroupsListResponse } from "@assist/shared";
 import { AppShell } from "../components/app-shell";
 import { accountTypeFromRole } from "../lib/account-type";
-import { listGroups } from "../lib/api";
+import { createGroup, listGroups } from "../lib/api";
 import { useSession } from "../lib/session";
 
 function statusTone(status: string) {
@@ -22,19 +22,122 @@ function statusTone(status: string) {
   }
 }
 
+type CreateForm = {
+  name: string;
+  contributionAmount: string;
+  contributionFrequency: ContributionFrequency;
+  memberCap: string;
+  adminFeeEnabled: boolean;
+  adminFeeAmount: string;
+};
+
+const emptyForm: CreateForm = {
+  name: "",
+  contributionAmount: "",
+  contributionFrequency: "MONTHLY",
+  memberCap: "",
+  adminFeeEnabled: false,
+  adminFeeAmount: ""
+};
+
 export default function GroupsPage() {
   const { session } = useSession();
   const [groups, setGroups] = useState<GroupsListResponse>({ groups: [] });
   const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState<CreateForm>(emptyForm);
+  const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const accountType = accountTypeFromRole(session?.user.role);
+
+  const reload = useCallback(() => {
+    if (!session) return;
+    listGroups(session.tokens.accessToken)
+      .then(setGroups)
+      .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed to load groups."));
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
     if (accountType === "BUSINESS") return;
-    listGroups(session.tokens.accessToken)
-      .then(setGroups)
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Failed to load groups."));
-  }, [session, accountType]);
+    reload();
+  }, [session, accountType, reload]);
+
+  // Honour the ?action=create deep link (used by the CTAs elsewhere).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const action = new URLSearchParams(window.location.search).get("action");
+    if (action === "create") setCreateOpen(true);
+  }, []);
+
+  // Lock body scroll while the modal is open and close on Escape.
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCreateOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [createOpen]);
+
+  function openCreate() {
+    setForm(emptyForm);
+    setCreateError(null);
+    setCreateOpen(true);
+  }
+
+  async function onSubmitCreate(event: FormEvent) {
+    event.preventDefault();
+    if (!session) return;
+
+    const contributionAmount = Number(form.contributionAmount);
+    const trimmedCap = form.memberCap.trim();
+    const memberCap = trimmedCap === "" ? undefined : Number(trimmedCap);
+    const adminFeeAmount = form.adminFeeEnabled ? Number(form.adminFeeAmount || 0) : 0;
+
+    if (form.name.trim().length < 3) {
+      setCreateError("Group name must be at least 3 characters.");
+      return;
+    }
+    if (!Number.isFinite(contributionAmount) || contributionAmount < 100) {
+      setCreateError("Enter a contribution amount of at least ₦100.");
+      return;
+    }
+    if (memberCap !== undefined && (!Number.isInteger(memberCap) || memberCap < 2 || memberCap > 200)) {
+      setCreateError("Member count must be a whole number between 2 and 200, or left empty.");
+      return;
+    }
+    if (form.adminFeeEnabled && (!Number.isFinite(adminFeeAmount) || adminFeeAmount < 0)) {
+      setCreateError("Enter a valid admin fee amount.");
+      return;
+    }
+
+    setSubmitting(true);
+    setCreateError(null);
+    try {
+      await createGroup(session.tokens.accessToken, {
+        name: form.name.trim(),
+        description: "",
+        contributionAmount,
+        contributionFrequency: form.contributionFrequency,
+        ...(memberCap !== undefined ? { memberCap } : {}),
+        visibility: "PRIVATE",
+        collectionMethod: "WALLET",
+        adminFeeEnabled: form.adminFeeEnabled,
+        adminFeeAmount,
+        trustTier: "STANDARD",
+        enforcementMode: "STANDARD",
+        payoutMethod: "ROTATIONAL",
+        payoutOrderMethod: "FIXED_ORDER"
+      });
+      setCreateOpen(false);
+      reload();
+    } catch (caught) {
+      setCreateError(caught instanceof Error ? caught.message : "Unable to create group.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   if (accountType === "BUSINESS") {
     return (
@@ -55,14 +158,14 @@ export default function GroupsPage() {
     );
   }
 
-  const joinAction = (
-    <Link className="pp-pill-button primary" href="/groups?action=join" style={{ textDecoration: "none" }}>
-      + Join a group
-    </Link>
+  const createAction = (
+    <button className="pp-pill-button primary" onClick={openCreate} type="button">
+      + Create a group
+    </button>
   );
 
   return (
-    <AppShell title="Groups" subtitle="Save together with the people you trust." actions={joinAction}>
+    <AppShell title="Groups" subtitle="Save together with the people you trust." actions={createAction}>
       <div className="groups-intro-banner">
         <div className="groups-intro-icon">◉</div>
         <div>
@@ -89,17 +192,21 @@ export default function GroupsPage() {
             <div>
               <h3 style={{ margin: 0 }}>You haven't joined any groups yet</h3>
               <p style={{ margin: "8px 0 14px", color: "var(--on-surface-variant)" }}>
-                Ask a group admin for a join link, or start your own below.
+                Start your own contribution group and invite the people you trust.
               </p>
-              <Link className="pp-pill-button primary" href="/groups?action=join" style={{ textDecoration: "none" }}>
-                Find a group to join
-              </Link>
+              <button className="pp-pill-button primary" onClick={openCreate} type="button">
+                Create your first group
+              </button>
             </div>
           </div>
         ) : (
           <div className="groups-card-grid">
             {groups.groups.map((group) => {
-              const fillPct = Math.min(100, Math.round((group.memberCount / group.memberCap) * 100));
+              const capLabel = group.memberCap == null ? "Open" : group.memberCap;
+              const fillPct =
+                group.memberCap == null
+                  ? 0
+                  : Math.min(100, Math.round((group.memberCount / group.memberCap) * 100));
               return (
                 <Link className="groups-card" href={`/groups/${group.id}`} key={group.id}>
                   <div className="groups-card-stripe" style={{ background: statusTone(group.status) }} />
@@ -119,7 +226,7 @@ export default function GroupsPage() {
                     <div className="groups-card-members">
                       <div className="groups-card-members-row">
                         <span>Members</span>
-                        <span>{group.memberCount} / {group.memberCap}</span>
+                        <span>{group.memberCount} / {capLabel}</span>
                       </div>
                       <div className="groups-card-track">
                         <div className="groups-card-fill" style={{ width: `${fillPct}%` }} />
@@ -144,12 +251,136 @@ export default function GroupsPage() {
               Set the contribution amount, the cycle frequency, and how many members can join. ASSIST handles the
               schedule, reminders, and payouts so you can focus on the people, not the spreadsheet.
             </p>
-            <Link className="pp-pill-button primary" href="/groups?action=create" style={{ textDecoration: "none" }}>
+            <button className="pp-pill-button primary" onClick={openCreate} type="button">
               Create a group
-            </Link>
+            </button>
           </div>
         </div>
       </div>
+
+      {createOpen ? (
+        <div
+          className="modal-backdrop"
+          onClick={() => setCreateOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="modal-card"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Create a contribution group"
+          >
+            <div className="modal-head">
+              <div>
+                <span className="modal-eyebrow">New group</span>
+                <h2>Create a contribution group</h2>
+              </div>
+              <button className="modal-close" onClick={() => setCreateOpen(false)} aria-label="Close" type="button">
+                ✕
+              </button>
+            </div>
+
+            <form className="modal-form" onSubmit={onSubmitCreate}>
+              <label className="field">
+                <span className="field-label">Group name</span>
+                <input
+                  className="field-input"
+                  value={form.name}
+                  onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+                  placeholder="e.g. Market Traders Esusu"
+                  autoFocus
+                />
+              </label>
+
+              <div className="field-row">
+                <label className="field">
+                  <span className="field-label">Contribution (₦)</span>
+                  <input
+                    className="field-input"
+                    inputMode="numeric"
+                    value={form.contributionAmount}
+                    onChange={(event) => setForm((prev) => ({ ...prev, contributionAmount: event.target.value }))}
+                    placeholder="50000"
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Frequency</span>
+                  <select
+                    className="field-input"
+                    value={form.contributionFrequency}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, contributionFrequency: event.target.value as ContributionFrequency }))
+                    }
+                  >
+                    <option value="DAILY">Daily</option>
+                    <option value="WEEKLY">Weekly</option>
+                    <option value="MONTHLY">Monthly</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="field">
+                <span className="field-label">
+                  Number of members <span className="field-optional">optional</span>
+                </span>
+                <input
+                  className="field-input"
+                  inputMode="numeric"
+                  value={form.memberCap}
+                  onChange={(event) => setForm((prev) => ({ ...prev, memberCap: event.target.value }))}
+                  placeholder="Leave empty to keep inviting"
+                />
+                <span className="field-hint">
+                  Leave empty if you're not sure yet — you can keep inviting members until the group is started.
+                  Once contributions begin, membership locks until the cycle completes.
+                </span>
+              </label>
+
+              <div className="toggle-field">
+                <div className="toggle-field-copy">
+                  <span className="field-label">Charge an admin fee</span>
+                  <span className="field-hint">A small fee to the admin, applied once per full round.</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.adminFeeEnabled}
+                  aria-label="Charge an admin fee"
+                  className={`toggle-switch${form.adminFeeEnabled ? " on" : ""}`}
+                  onClick={() => setForm((prev) => ({ ...prev, adminFeeEnabled: !prev.adminFeeEnabled }))}
+                >
+                  <span className="toggle-knob" />
+                </button>
+              </div>
+
+              {form.adminFeeEnabled ? (
+                <label className="field">
+                  <span className="field-label">Admin fee (₦)</span>
+                  <input
+                    className="field-input"
+                    inputMode="numeric"
+                    value={form.adminFeeAmount}
+                    onChange={(event) => setForm((prev) => ({ ...prev, adminFeeAmount: event.target.value }))}
+                    placeholder="1000"
+                  />
+                </label>
+              ) : null}
+
+              {createError ? <p className="form-error" style={{ margin: 0 }}>{createError}</p> : null}
+
+              <div className="modal-actions">
+                <button className="ghost-button" onClick={() => setCreateOpen(false)} type="button" disabled={submitting}>
+                  Cancel
+                </button>
+                <button className="pp-pill-button primary" type="submit" disabled={submitting}>
+                  {submitting ? "Creating…" : "Create group"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

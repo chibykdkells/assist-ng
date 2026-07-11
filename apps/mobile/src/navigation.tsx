@@ -8,6 +8,9 @@ export type MobileTab =
   | "wallet"
   | "invoice"
   | "tradecredit"
+  | "debtors"
+  | "customers"
+  | "documents"
   | "personal-lending"
   | "trust"
   | "groups"
@@ -30,7 +33,9 @@ export type CatTone =
   | "recovery"
   | "neutral";
 
-export type MobileTabDef = { id: MobileTab; label: string; icon: string; tone: CatTone };
+export type MobileTabAction = MobileTab | "more";
+export type MobileTabDef = { id: MobileTabAction; label: string; icon: string; tone: CatTone };
+export type MobileOverflowTabDef = { id: MobileTab; label: string; icon: string; tone: CatTone };
 
 export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: string } {
   switch (tone) {
@@ -59,10 +64,12 @@ export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: 
 
 export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
   if (role === "GROUP_ADMIN") {
-    // Business traders: Home | Wallet | Trade | Send Invoice | Account
+    // Business traders run on their own bank account (Mono link), so the
+    // debtor book replaces Wallet in the footer: Home | Debtors | Trade |
+    // Send Invoice | Account. Wallet stays reachable from the overflow menu.
     return [
       { id: "home", label: "Home", icon: "🏠", tone: "software" },
-      { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
+      { id: "debtors", label: "Debtors", icon: "💸", tone: "transport" },
       { id: "tradecredit", label: "Trade", icon: "🤝", tone: "utilities" },
       { id: "invoice", label: "Send Invoice", icon: "📄", tone: "software" },
       { id: "account", label: "Account", icon: "👤", tone: "neutral" }
@@ -80,20 +87,28 @@ export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
     ];
   }
 
-  // INDIVIDUAL users: Home | Wallet | Personal Lending | Trust | Account
+  // INDIVIDUAL users: Home | Wallet | Group Contribution | Trust Score | Account.
+  // Group contribution (esusu) is the most-used feature for individuals, so it
+  // takes a primary tab; Personal Lending moves to the overflow menu.
   return [
     { id: "home", label: "Home", icon: "🏠", tone: "software" },
     { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
-    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
-    { id: "trust", label: "Trust", icon: "⭐", tone: "office" },
+    { id: "groups", label: "Group Contribution", icon: "👥", tone: "food" },
+    { id: "trust", label: "Trust Score", icon: "⭐", tone: "office" },
     { id: "account", label: "Account", icon: "👤", tone: "neutral" }
   ];
 }
 
-export function mobileOverflowFor(role: UserRole): MobileTabDef[] {
+export function mobileOverflowFor(role: UserRole): MobileOverflowTabDef[] {
   if (role === "GROUP_ADMIN") {
-    // Business traders: No overflow (all features in footer)
-    return [];
+    // Business traders: Customers and Reports in the overflow menu. No Wallet —
+    // businesses collect into their own bank account (Mono link), so there is
+    // no dedicated Assist wallet for this role.
+    return [
+      { id: "customers", label: "Customers", icon: "👥", tone: "food" },
+      { id: "documents", label: "Documents", icon: "D", tone: "office" },
+      { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+    ];
   }
 
   if (role === "COOPERATIVE_ADMIN") {
@@ -104,9 +119,11 @@ export function mobileOverflowFor(role: UserRole): MobileTabDef[] {
     ];
   }
 
-  // INDIVIDUAL users: Groups, Cooperatives, Reports
+  // INDIVIDUAL users: Personal Lending, Cooperatives, Reports.
+  // Group Contribution is now a primary tab, so it leaves the overflow; Personal
+  // Lending takes its place here.
   return [
-    { id: "groups", label: "Groups", icon: "👥", tone: "food" },
+    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
     { id: "cooperatives", label: "Cooperatives", icon: "🏛️", tone: "office" },
     { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
   ];
@@ -119,7 +136,7 @@ export function MobileOverflowMenu({
 }: {
   activeTab: MobileTab;
   onSelectTab: (tab: MobileTab) => void;
-  tabs: MobileTabDef[];
+  tabs: MobileOverflowTabDef[];
 }) {
   return (
     <View style={styles.overflowMenu}>
@@ -147,12 +164,14 @@ export function MobileOverflowMenu({
 
 export function MobileTabBar({
   activeTab,
+  overflowOpen = false,
   onSelectTab,
   tabs,
   bottomInset = 0
 }: {
   activeTab: MobileTab;
-  onSelectTab: (tab: MobileTab) => void;
+  overflowOpen?: boolean;
+  onSelectTab: (tab: MobileTabAction) => void;
   tabs: MobileTabDef[];
   bottomInset?: number;
 }) {
@@ -161,7 +180,7 @@ export function MobileTabBar({
   return (
     <View style={[styles.tabBar, { paddingBottom }]}>
       {tabs.map((tab) => {
-        const active = activeTab === tab.id;
+        const active = tab.id === "more" ? overflowOpen : activeTab === tab.id;
         const badge = catBadgeStyle(tab.tone);
         return (
           <Pressable
@@ -198,35 +217,31 @@ const styles = StyleSheet.create({
   },
   overflowItem: {
     alignItems: "center",
-    borderRadius: 8,
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 14,
     flexDirection: "row",
     gap: 12,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    paddingVertical: 8
+    minHeight: 54,
+    paddingHorizontal: 12,
+    paddingVertical: 10
   },
   overflowItemActive: {
     backgroundColor: theme.primaryContainer
   },
   overflowMenu: {
-    backgroundColor: theme.surfaceContainerLowest,
-    borderColor: theme.outlineVariant,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 6,
-    marginBottom: 10,
-    padding: 12
+    gap: 8
   },
   overflowText: {
     color: theme.onSurface,
-    fontSize: 14,
-    fontWeight: "800"
+    fontSize: 15,
+    fontWeight: "900"
   },
   overflowTitle: {
     color: theme.onSurfaceVariant,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "900",
-    marginBottom: 2,
+    letterSpacing: 0.6,
+    marginBottom: 4,
     textTransform: "uppercase"
   },
   tabBadge: {

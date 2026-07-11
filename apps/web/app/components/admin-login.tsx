@@ -245,6 +245,7 @@ export function AdminLogin() {
     agreements: []
   });
   const [tcBuyerEmail, setTcBuyerEmail] = useState("");
+  const [tcBuyerName, setTcBuyerName] = useState("");
   const [tcGoodsDescription, setTcGoodsDescription] = useState("");
   const [tcCreditAmount, setTcCreditAmount] = useState("5000");
   const [tcDueAt, setTcDueAt] = useState("");
@@ -1109,7 +1110,15 @@ export function AdminLogin() {
 
   async function onProposeTradeCreditAgreement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!session || !tcBuyerEmail.trim() || !tcGoodsDescription.trim() || !tcCreditAmount || !tcDueAt) {
+    if (!session || !tcGoodsDescription.trim() || !tcCreditAmount || !tcDueAt) {
+      return;
+    }
+    if (!tcBuyerEmail.trim() && !tcBuyerPhone.trim()) {
+      setDashboardError("Enter the buyer's phone number or Assist email.");
+      return;
+    }
+    if (!tcBuyerEmail.trim() && tcBuyerName.trim().length < 2) {
+      setDashboardError("Enter the buyer's name when creating a phone-only invite.");
       return;
     }
 
@@ -1118,8 +1127,9 @@ export function AdminLogin() {
     setDashboardNotice(null);
 
     try {
-      const created = await proposeTradeCreditAgreement(session.tokens.accessToken, {
-        buyerEmail: tcBuyerEmail.trim(),
+      await proposeTradeCreditAgreement(session.tokens.accessToken, {
+        buyerEmail: tcBuyerEmail.trim() || undefined,
+        buyerName: tcBuyerName.trim() || undefined,
         goodsDescription: tcGoodsDescription.trim(),
         creditAmount: Number(tcCreditAmount),
         dueAt: new Date(tcDueAt).toISOString(),
@@ -1127,15 +1137,12 @@ export function AdminLogin() {
         buyerWhatsappOptIn: tcBuyerWhatsappOptIn
       });
       setTcBuyerEmail("");
+      setTcBuyerName("");
       setTcGoodsDescription("");
       setTcBuyerPhone("");
       setTcBuyerWhatsappOptIn(false);
       setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
-      setDashboardNotice(
-        created.agreement.whatsappInviteSentAt
-          ? "Trade credit agreement proposed and a WhatsApp invite was sent to the buyer."
-          : "Trade credit agreement proposed. Awaiting the buyer's response."
-      );
+      setDashboardNotice("Trade credit agreement recorded. Open Trade Credit to share a WhatsApp notice if needed.");
     } catch (caught) {
       setDashboardError(caught instanceof Error ? caught.message : "Unable to propose trade credit agreement.");
     } finally {
@@ -2259,7 +2266,7 @@ export function AdminLogin() {
                     <span className={`status-pill ${statusPillClass(group.status)}`}>{group.status}</span>
                   </div>
                   <div className="group-progress-track">
-                    <span style={{ width: `${Math.max(8, Math.min(100, (group.memberCount / group.memberCap) * 100))}%` }} />
+                    <span style={{ width: `${group.memberCap == null ? 0 : Math.max(8, Math.min(100, (group.memberCount / group.memberCap) * 100))}%` }} />
                   </div>
                   <strong>NGN {group.contributionAmount.toLocaleString()} / {frequencySuffix(group.contributionFrequency)}</strong>
                 </article>
@@ -2344,7 +2351,7 @@ export function AdminLogin() {
                     <span className={`status-pill ${statusPillClass(group.status)}`}>{group.status}</span>
                   </div>
                   <div className="group-progress-track">
-                    <span style={{ width: `${Math.max(8, Math.min(100, (group.memberCount / group.memberCap) * 100))}%` }} />
+                    <span style={{ width: `${group.memberCap == null ? 0 : Math.max(8, Math.min(100, (group.memberCount / group.memberCap) * 100))}%` }} />
                   </div>
                   <div className="group-card-foot">
                     <span>
@@ -3215,13 +3222,16 @@ export function AdminLogin() {
             ) : null}
             <form className="inline-form" onSubmit={onProposeTradeCreditAgreement}>
               <label>
-                <span>Buyer email</span>
+                <span>Buyer Assist email (optional)</span>
                 <input
                   onChange={(event) => setTcBuyerEmail(event.target.value)}
-                  required
                   type="email"
                   value={tcBuyerEmail}
                 />
+              </label>
+              <label>
+                <span>Buyer name (for phone-only invite)</span>
+                <input onChange={(event) => setTcBuyerName(event.target.value)} type="text" value={tcBuyerName} />
               </label>
               <label>
                 <span>Goods description</span>
@@ -3263,7 +3273,7 @@ export function AdminLogin() {
                     onChange={(event) => setTcBuyerWhatsappOptIn(event.target.checked)}
                     type="checkbox"
                   />{" "}
-                  This number is on WhatsApp — send the buyer an invite
+                  Prepare a WhatsApp notice after creation
                 </span>
               </label>
               <button className="ghost-button" disabled={actionStatus !== "idle"} type="submit">
@@ -3995,7 +4005,7 @@ export function AdminLogin() {
                 </span>
                 <span className="group-bento-stat">
                   <span>Slots Remaining</span>
-                  <strong>{Math.max(0, group.memberCap - group.memberCount)} <small>of {group.memberCap}</small></strong>
+                  <strong>{group.memberCap == null ? "∞" : Math.max(0, group.memberCap - group.memberCount)} <small>of {group.memberCap ?? "Open"}</small></strong>
                 </span>
                 <span className={`trust-requirement ${group.trustTier.toLowerCase().replace("_", "-")}`}>
                   {groupTrustRequirementLabel(group.trustTier)}

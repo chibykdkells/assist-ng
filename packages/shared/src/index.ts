@@ -178,6 +178,12 @@ export type LoginResponse = {
 export type RegisterResponse = {
   user: PublicUser;
   nextStep: "VERIFY_EMAIL_AND_PHONE";
+  // Present only when delivery providers are mocked (dev/demo) — real codes
+  // are otherwise sent to the user's email/phone.
+  devVerification?: {
+    emailCode?: string;
+    phoneCode?: string;
+  };
 };
 
 export type AuthVerificationResponse = {
@@ -298,7 +304,9 @@ export type PublicGroup = {
   description: string | null;
   contributionAmount: number;
   contributionFrequency: ContributionFrequency;
-  memberCap: number;
+  // null = no fixed cap: the admin keeps inviting while the group is OPEN, and
+  // membership locks once the group starts (until the cycle completes).
+  memberCap: number | null;
   memberCount: number;
   visibility: GroupVisibility;
   collectionMethod: CollectionMethod;
@@ -997,6 +1005,13 @@ export type PublicP2PAgreement = {
   repaidTotal: number;
   outstanding: number;
   purpose: string | null;
+  governingLawCountry: string;
+  agreementDocumentTitle: string | null;
+  agreementDocumentBody: string | null;
+  agreementDocumentHash: string | null;
+  agreementVersion: number;
+  acceptedDocumentHash: string | null;
+  acceptedAt: string | null;
   dueAt: string;
   status: P2PAgreementStatus;
   proposedAt: string;
@@ -1038,6 +1053,32 @@ export type P2PAgreementDetailResponse = {
   repayments: P2PRepaymentSummary[];
 };
 
+export type P2PPublicViewResponse = {
+  agreement: {
+    id: string;
+    lenderName: string;
+    borrowerFirstName: string;
+    borrowerOnAssist: boolean;
+    principalAmount: number;
+    interestAmount: number;
+    totalRepayable: number;
+    repaidTotal: number;
+    outstanding: number;
+    purpose: string | null;
+    dueAt: string;
+    status: P2PAgreementStatus;
+    proposedAt: string;
+    governingLawCountry: string;
+    agreementDocumentTitle: string | null;
+    agreementDocumentBody: string | null;
+    agreementDocumentHash: string | null;
+    agreementVersion: number;
+    acceptedDocumentHash: string | null;
+    acceptedAt: string | null;
+    repayments: P2PRepaymentSummary[];
+  };
+};
+
 export type P2PAgreementActionResponse = {
   agreement: PublicP2PAgreement;
   nextStep?: string;
@@ -1069,6 +1110,16 @@ export type PublicTradeCreditAgreement = {
   supplierId: string;
   buyerId: string;
   goodsDescription: string;
+  agreementType: "GOODS" | "SERVICE";
+  slaSummary: string | null;
+  governingLawCountry: string;
+  agreementDocumentTitle: string | null;
+  agreementDocumentBody: string | null;
+  agreementDocumentHash: string | null;
+  agreementVersion: number;
+  invoiceDocumentId: string | null;
+  acceptedDocumentHash: string | null;
+  acceptedAt: string | null;
   creditAmount: number;
   repaidTotal: number;
   outstanding: number;
@@ -1097,8 +1148,13 @@ export type TradeCreditAgreementCreateResponse = {
   nextStep: "AWAIT_BUYER_RESPONSE";
 };
 
+export type PublicTradeCreditAgreementWithParties = PublicTradeCreditAgreement & {
+  buyerName: string;
+  supplierName: string;
+};
+
 export type TradeCreditAgreementsMineListResponse = {
-  agreements: PublicTradeCreditAgreement[];
+  agreements: PublicTradeCreditAgreementWithParties[];
 };
 
 export type TradeCreditRepaymentSummary = {
@@ -1114,6 +1170,178 @@ export type TradeCreditAgreementDetailResponse = {
   buyerName: string;
   buyerEmail: string | null;
   repayments: TradeCreditRepaymentSummary[];
+};
+
+export type PublicBusinessProfile = {
+  businessName: string;
+  cacNumber: string | null;
+  address: string | null;
+  verified: boolean;
+  verifiedAt: string | null;
+};
+
+export type BusinessProfileResponse = {
+  profile: PublicBusinessProfile | null;
+};
+
+export type CustomerSource = "MANUAL" | "INVOICE" | "INVOICE_SCAN" | "TRADE_CREDIT";
+
+export type PublicBusinessCustomer = {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  source: CustomerSource;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CustomersListResponse = {
+  customers: PublicBusinessCustomer[];
+};
+
+export type SaveCustomerResponse = {
+  customer: PublicBusinessCustomer | null;
+};
+
+export type PublicBusinessCatalogItem = {
+  id: string;
+  name: string;
+  unitPrice: number | null;
+  timesUsed: number;
+  lastUsedAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BusinessCatalogListResponse = {
+  items: PublicBusinessCatalogItem[];
+};
+
+export type BusinessDocumentKind = "INVOICE" | "RECEIPT";
+
+export type BusinessDocumentItem = {
+  description: string;
+  quantity?: string;
+  unitCost?: string;
+};
+
+export type PublicBusinessDocument = {
+  id: string;
+  kind: BusinessDocumentKind;
+  customerName: string;
+  customerPhone: string | null;
+  customerEmail: string | null;
+  items: BusinessDocumentItem[];
+  totalSold: number;
+  amountPaid: number;
+  balance: number;
+  channel: string;
+  createdAt: string;
+};
+
+export type PublicBusinessDocumentGroup = {
+  id: string;
+  document: PublicBusinessDocument;
+  deliveries: PublicBusinessDocument[];
+  firstSentAt: string;
+  latestSentAt: string;
+};
+
+function normalizeBusinessDocumentText(value: string | null | undefined) {
+  return (value ?? "").trim().toLowerCase();
+}
+
+function normalizeBusinessDocumentPhone(value: string | null | undefined) {
+  return (value ?? "").replace(/\D/g, "");
+}
+
+function normalizeBusinessDocumentMoney(value: number) {
+  return Number(value || 0).toFixed(2);
+}
+
+function normalizeBusinessDocumentItems(items: BusinessDocumentItem[]) {
+  return JSON.stringify(
+    items.map((item) => ({
+      description: normalizeBusinessDocumentText(item.description),
+      quantity: normalizeBusinessDocumentText(item.quantity),
+      unitCost: normalizeBusinessDocumentMoney(Number(item.unitCost) || 0)
+    }))
+  );
+}
+
+export function businessDocumentGroupKey(document: PublicBusinessDocument) {
+  return [
+    document.kind,
+    normalizeBusinessDocumentText(document.customerName),
+    normalizeBusinessDocumentPhone(document.customerPhone),
+    normalizeBusinessDocumentText(document.customerEmail),
+    normalizeBusinessDocumentMoney(document.totalSold),
+    normalizeBusinessDocumentMoney(document.amountPaid),
+    normalizeBusinessDocumentMoney(document.balance),
+    normalizeBusinessDocumentItems(document.items)
+  ].join("|");
+}
+
+export function groupBusinessDocuments(documents: PublicBusinessDocument[]) {
+  const grouped = new Map<string, PublicBusinessDocument[]>();
+  for (const document of documents) {
+    const key = businessDocumentGroupKey(document);
+    grouped.set(key, [...(grouped.get(key) ?? []), document]);
+  }
+
+  return [...grouped.entries()]
+    .map(([id, deliveries]): PublicBusinessDocumentGroup => {
+      const sorted = [...deliveries].sort(
+        (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+      );
+      const firstSentAt = sorted[sorted.length - 1]?.createdAt ?? sorted[0]?.createdAt ?? "";
+      const latestSentAt = sorted[0]?.createdAt ?? firstSentAt;
+      return {
+        id,
+        document: sorted[0],
+        deliveries: sorted,
+        firstSentAt,
+        latestSentAt
+      };
+    })
+    .sort((left, right) => new Date(right.latestSentAt).getTime() - new Date(left.latestSentAt).getTime());
+}
+
+export type DocumentsListResponse = {
+  documents: PublicBusinessDocument[];
+};
+
+export type RecordDocumentResponse = {
+  document: PublicBusinessDocument;
+};
+
+export type TradeCreditPublicViewResponse = {
+  agreement: {
+    id: string;
+    businessName: string;
+    businessVerified: boolean;
+    buyerFirstName: string;
+    buyerOnAssist: boolean;
+    goodsDescription: string;
+    agreementType: "GOODS" | "SERVICE";
+    slaSummary: string | null;
+    governingLawCountry: string;
+    agreementDocumentTitle: string | null;
+    agreementDocumentBody: string | null;
+    agreementDocumentHash: string | null;
+    agreementVersion: number;
+    acceptedDocumentHash: string | null;
+    acceptedAt: string | null;
+    creditAmount: number;
+    repaidTotal: number;
+    outstanding: number;
+    dueAt: string;
+    status: TradeCreditAgreementStatus;
+    proposedAt: string;
+    repayments: TradeCreditRepaymentSummary[];
+  };
 };
 
 export type TradeCreditAgreementActionResponse = {

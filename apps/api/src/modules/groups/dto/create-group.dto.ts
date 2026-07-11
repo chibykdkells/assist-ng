@@ -25,10 +25,14 @@ export class CreateGroupDto {
   @IsEnum(["DAILY", "WEEKLY", "MONTHLY"])
   contributionFrequency!: "DAILY" | "WEEKLY" | "MONTHLY";
 
+  // Optional. Omit/leave empty when the admin isn't yet sure how many members
+  // will join: the group stays open to invites with no fixed cap until it is
+  // started for contribution. When set, it caps how many members can join.
   @IsInt()
   @Min(2)
   @Max(200)
-  memberCap!: number;
+  @IsOptional()
+  memberCap?: number;
 
   @IsEnum(["PUBLIC", "PRIVATE"])
   visibility!: "PUBLIC" | "PRIVATE";

@@ -2,7 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSafeAreaInsets, SafeAreaProvider } from "react-native-safe-area-context";
 import {
   ActivityIndicator,
@@ -28,6 +28,8 @@ import type {
   AdminFeeMode,
   ApiEnvelope,
   AssistScoreResponse,
+  BusinessCatalogListResponse,
+  ContributionFrequency,
   ContributionPaymentResponse,
   CooperativeDetailResponse,
   CooperativeInvitationCreateResponse,
@@ -41,14 +43,26 @@ import type {
   P2PAgreementCreateResponse,
   P2PAgreementsMineListResponse,
   TradeCreditAgreementsMineListResponse,
+  BusinessProfileResponse,
+  CustomersListResponse,
+  DocumentsListResponse,
+  PublicBusinessDocument,
+  RecordDocumentResponse,
+  PublicBusinessCustomer,
+  PublicBusinessCatalogItem,
+  SaveCustomerResponse,
+  TradeCreditAgreementActionResponse,
   TradeCreditAgreementCreateResponse,
+  PublicP2PAgreement,
   PublicTradeCreditAgreement,
   CooperativeResponse,
   CooperativesListResponse,
   CyclesListResponse,
   GovernanceProposalResponse,
   GovernanceProposalsListResponse,
+  GovernanceProposalType,
   GroupDetailResponse,
+  GroupInvitationResponse,
   GroupJoinConsentResponse,
   GroupJoinRequestResponse,
   GroupJoinResponse,
@@ -58,7 +72,9 @@ import type {
   NotificationReadResponse,
   NotificationsListResponse,
   PublicContributionCycle,
+  PublicGovernanceProposal,
   PublicGroup,
+  PublicGroupMember,
   PublicNotification,
   RegisterResponse,
   ReportCategory,
@@ -79,11 +95,18 @@ import {
   mobileOverflowFor,
   mobileTabsForRole,
   type CatTone,
+  type MobileTabAction,
   type MobileTab,
   type MobileTabDef
 } from "./src/navigation";
+import { groupBusinessDocuments } from "./src/document-groups";
 import { WalletScreen as ExtractedWalletScreen } from "./src/screens/wallet-screen";
 import { AccountScreen } from "./src/screens/utility-screens";
+import { VerificationChecklist } from "./src/screens/trust-checklist";
+import { BankLinkCard, DebtorsScreen, groupIntoDebtors } from "./src/screens/debtors-screen";
+import { CustomersScreen } from "./src/screens/customers-screen";
+import { DocumentsScreen } from "./src/screens/documents-screen";
+import { nativePage, nativeShadow, theme } from "./src/theme";
 
 type LoadingState =
   | "idle"
@@ -100,6 +123,8 @@ type LoadingState =
   | "notification"
   | "preference"
   | "vote"
+  | "groupInvite"
+  | "groupProposal"
   | "deposit"
   | "withdraw"
   | "cooperative"
@@ -126,70 +151,28 @@ type VerificationStatusResponse = {
 const defaultApiBaseUrl = "http://192.168.100.4:3007/api";
 let currentApiBaseUrl = defaultApiBaseUrl; // Will be updated by App component if needed
 
-// "Secure Infrastructure" design system tokens — same values adopted into
-// apps/web/app/styles.css (Slice 40), pulled from the Stitch project
-// "Assist Financial Trust Infrastructure". Used for new/rebuilt mobile
-// components only; the rest of this file's literal colors are a planned
-// follow-up, not migrated here.
-const theme = {
-  primary: "#003087",
-  onPrimary: "#ffffff",
-  primaryContainer: "#d7e9ff",
-  onPrimaryContainer: "#001c64",
-  secondary: "#0070e0",
-  onSecondary: "#ffffff",
-  secondaryContainer: "#cce7ff",
-  onSecondaryContainer: "#003f8f",
-  tertiary: "#9a6400",
-  tertiaryContainer: "#ffd87a",
-  onTertiaryContainer: "#4d3100",
-  surfaceContainerLowest: "#ffffff",
-  surfaceContainerLow: "#f0f5fb",
-  surfaceContainer: "#e7f0fa",
-  surfaceContainerHigh: "#dce8f5",
-  onSurface: "#0b1f33",
-  onSurfaceVariant: "#526578",
-  outline: "#6f7f90",
-  outlineVariant: "#c8d6e5",
+function deriveWebBaseUrl(apiUrl: string): string {
+  // PRODUCTION SWITCH: set EXPO_PUBLIC_WEB_URL=https://assist.ng to point every
+  // shareable link (agreement PDF preview + buyer accept page) at the live site.
+  const explicitWebUrl = process.env.EXPO_PUBLIC_WEB_URL;
+  if (explicitWebUrl) {
+    return explicitWebUrl.replace(/\/$/, "");
+  }
 
-  // Semantic status tones — mirrored from apps/web/app/styles.css.
-  success: "#1f8a3f",
-  onSuccess: "#ffffff",
-  successContainer: "#d4f3dd",
-  onSuccessContainer: "#0a4a1f",
-  warning: "#d08a10",
-  onWarning: "#ffffff",
-  warningContainer: "#ffeab3",
-  onWarningContainer: "#4a3300",
-  info: "#4c3fce",
-  onInfo: "#ffffff",
-  infoContainer: "#e0dcff",
-  onInfoContainer: "#201580",
-  danger: "#c8322c",
-  dangerContainer: "#ffe1de",
-  onDangerContainer: "#7a1210",
-  neutral: "#6b7684",
-  neutralContainer: "#e5e9ee",
-  onNeutralContainer: "#2b323a",
+  // LOCAL DEV: the web app runs on :3001 on the same LAN as the API (:3007),
+  // so links open on the phone via the machine's network IP (e.g.
+  // http://192.168.100.4:3001/agreements/<id>/pdf).
+  return apiUrl
+    .replace(/\/api\/?$/, "")
+    .replace(/:3007(?=\/|$)/, ":3001")
+    .replace(/\/$/, "");
+}
 
-  // Brand accent orange (Claude-Code-style coral) — mirrors --brand-orange
-  // in apps/web/app/styles.css.
-  brandOrange: "#d97757",
+let currentWebBaseUrl = deriveWebBaseUrl(defaultApiBaseUrl);
 
-  // Category chip palette — colored badges for transaction/nav items.
-  catTransportBg: "#ffe1de",
-  catTransportFg: "#c8322c",
-  catSoftwareBg: "#d7e9ff",
-  catSoftwareFg: "#003087",
-  catFoodBg: "#ffeab3",
-  catFoodFg: "#7a4b00",
-  catOfficeBg: "#e0dcff",
-  catOfficeFg: "#4c3fce",
-  catHealthBg: "#d4f3dd",
-  catHealthFg: "#1f8a3f",
-  catUtilitiesBg: "#ffd4b3",
-  catUtilitiesFg: "#a15100"
-};
+function webAppUrl(path: string): string {
+  return `${currentWebBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 function greetingForNow(): string {
   const hour = new Date().getHours();
@@ -302,19 +285,23 @@ function AppContent() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
   const [email, setEmail] = useState("admin@assist.local");
   const [phone, setPhone] = useState("+2348012345678");
   const [firstName, setFirstName] = useState("Assist NG");
   const [lastName, setLastName] = useState("Member");
   const [password, setPassword] = useState("Password123!");
   const [selectedAccountRole, setSelectedAccountRole] = useState<AccountRole>("INDIVIDUAL_USER");
+  const [signupBusinessName, setSignupBusinessName] = useState("");
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const [apiBaseUrl, setApiBaseUrl] = useState(defaultApiBaseUrl);
-  const [verificationToken, setVerificationToken] = useState("1234");
+  const [verificationToken, setVerificationToken] = useState("");
+  const [devPhoneCode, setDevPhoneCode] = useState<string | null>(null);
 
   // Keep module-level currentApiBaseUrl in sync with state for API requests
   useEffect(() => {
     currentApiBaseUrl = apiBaseUrl;
+    currentWebBaseUrl = deriveWebBaseUrl(apiBaseUrl);
   }, [apiBaseUrl]);
   const [registeredUser, setRegisteredUser] = useState<RegisterResponse["user"] | null>(null);
   const [nextVerificationStep, setNextVerificationStep] =
@@ -326,6 +313,7 @@ function AppContent() {
   const [joinMessage, setJoinMessage] = useState("I would like to join this Assist NG group.");
   const [newGroupName, setNewGroupName] = useState("Assist NG Round");
   const [newContributionAmount, setNewContributionAmount] = useState("5000");
+  const [newContributionFrequency, setNewContributionFrequency] = useState<ContributionFrequency>("MONTHLY");
   const [newMemberCap, setNewMemberCap] = useState("12");
   const [newAdminFeeEnabled, setNewAdminFeeEnabled] = useState(false);
   const [newAdminFeeAmount, setNewAdminFeeAmount] = useState("0");
@@ -346,7 +334,18 @@ function AppContent() {
   const [governanceReason, setGovernanceReason] = useState("");
   const [myP2PAgreements, setMyP2PAgreements] = useState<P2PAgreementsMineListResponse>({ agreements: [] });
   const [myTradeCreditAgreements, setMyTradeCreditAgreements] = useState<TradeCreditAgreementsMineListResponse>({ agreements: [] });
+  const [savedCustomers, setSavedCustomers] = useState<CustomersListResponse>({ customers: [] });
+  const [businessCatalog, setBusinessCatalog] = useState<BusinessCatalogListResponse>({ items: [] });
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfileResponse>({ profile: null });
+  const [invoiceCustomerPrefill, setInvoiceCustomerPrefill] = useState<
+    { name: string; phone: string; email: string; nonce: number } | null
+  >(null);
+  const [invoiceDocumentPrefill, setInvoiceDocumentPrefill] = useState<
+    { document: PublicBusinessDocument; nonce: number } | null
+  >(null);
+  const [sentDocuments, setSentDocuments] = useState<DocumentsListResponse>({ documents: [] });
   const [p2pBorrowerEmail, setP2pBorrowerEmail] = useState("");
+  const [p2pBorrowerName, setP2pBorrowerName] = useState("");
   const [p2pPrincipalAmount, setP2pPrincipalAmount] = useState("10000");
   const [p2pInterestAmount, setP2pInterestAmount] = useState("1000");
   const [p2pPurpose, setP2pPurpose] = useState("");
@@ -354,6 +353,7 @@ function AppContent() {
   const [p2pBorrowerWhatsappOptIn, setP2pBorrowerWhatsappOptIn] = useState(false);
   const [p2pDueAt, setP2pDueAt] = useState("");
   const [p2pRepaymentAmount, setP2pRepaymentAmount] = useState("");
+  const [tradeCreditRepaymentAmount, setTradeCreditRepaymentAmount] = useState("");
   const [myReports, setMyReports] = useState<ReportsMineListResponse>({ reports: [] });
   const [reportCategory, setReportCategory] = useState<ReportCategory>("OTHER");
   const [reportDescription, setReportDescription] = useState("");
@@ -417,7 +417,14 @@ function AppContent() {
     try {
       const result = await requestPasswordReset(email.trim());
       setForgotStep("reset");
-      setMessage(result.message);
+      // Mock delivery (dev/demo) returns the code so the flow can complete
+      // without a real inbox; production sends it by email only.
+      if (result.devCode) {
+        setResetToken(result.devCode);
+        setMessage(`${result.message} (Dev code: ${result.devCode})`);
+      } else {
+        setMessage(result.message);
+      }
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to request a reset.");
     } finally {
@@ -458,12 +465,26 @@ function AppContent() {
         lastName,
         password,
         phone,
-        role: selectedAccountRole
+        role: selectedAccountRole,
+        businessName:
+          selectedAccountRole === "GROUP_ADMIN" && signupBusinessName.trim()
+            ? signupBusinessName.trim()
+            : undefined
       });
       setRegisteredUser(response.user);
       setNextVerificationStep(response.nextStep);
       setAuthMode("verify");
-      setMessage("Account created. Verify email and phone to continue.");
+      // Mock delivery (dev/demo) returns the codes; production sends them to
+      // the user's real email and phone.
+      if (response.devVerification?.emailCode) {
+        setVerificationToken(response.devVerification.emailCode);
+        setDevPhoneCode(response.devVerification.phoneCode ?? null);
+        setMessage(
+          `Account created. Verification codes sent. (Dev — email: ${response.devVerification.emailCode}, phone: ${response.devVerification.phoneCode ?? "n/a"})`
+        );
+      } else {
+        setMessage("Account created. Enter the codes sent to your email and phone.");
+      }
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to register.");
     } finally {
@@ -479,7 +500,14 @@ function AppContent() {
       const response = await verifyEmail(email, verificationToken);
       setRegisteredUser(response.user);
       setNextVerificationStep(response.nextStep);
-      setMessage(response.nextStep === "CREATE_WALLET" ? "Email verified. You can sign in." : "Email verified.");
+      // Queue up the phone code (dev convenience) now that the email one is spent.
+      if (devPhoneCode) {
+        setVerificationToken(devPhoneCode);
+        setDevPhoneCode(null);
+      } else {
+        setVerificationToken("");
+      }
+      setMessage(response.nextStep === "CREATE_WALLET" ? "Email verified. You can sign in." : "Email verified. Now enter your phone code.");
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to verify email.");
     } finally {
@@ -583,6 +611,77 @@ function AppContent() {
     }
   }
 
+  async function onSubmitBusinessCac(cacNumber: string) {
+    if (!session) {
+      return;
+    }
+    try {
+      const next = await updateBusinessProfile(session.tokens.accessToken, { cacNumber });
+      setBusinessProfile(next);
+      setMessage(
+        next.profile?.verified
+          ? "Business verified. The ✓ Verified Business badge now appears on everything your customers see."
+          : "Registration number saved. We could not verify it — check the RC/BN number and try again."
+      );
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to verify business registration.");
+    }
+  }
+
+  async function onDocumentSentSilently(payload: RecordDocumentPayload) {
+    if (!session) {
+      return;
+    }
+    // Silent by design — recording the paper trail (and the customer capture
+    // the server does with it) must never interrupt sending the document.
+    try {
+      await recordDocument(session.tokens.accessToken, payload);
+      const [nextDocuments, nextCustomers, nextCatalog] = await Promise.all([
+        listDocuments(session.tokens.accessToken),
+        listCustomers(session.tokens.accessToken),
+        listBusinessCatalog(session.tokens.accessToken)
+      ]);
+      setSentDocuments(nextDocuments);
+      setSavedCustomers(nextCustomers);
+      setBusinessCatalog(nextCatalog);
+    } catch {
+      // Best-effort capture.
+    }
+  }
+
+  async function onLogDebtorReminders(agreementIds: string[]) {
+    if (!session) {
+      return;
+    }
+    // Fire-and-record: the WhatsApp message already left the phone, so a
+    // logging failure should never surface as an error to the user.
+    try {
+      await Promise.all(
+        agreementIds.map((agreementId) => logTradeCreditReminder(session.tokens.accessToken, agreementId))
+      );
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+    } catch {
+      // Reminder logging is best-effort.
+    }
+  }
+
+  async function onRecordDebtorRepayment(agreementId: string, amount: number) {
+    if (!session) {
+      return;
+    }
+    try {
+      const result = await recordTradeCreditRepayment(session.tokens.accessToken, agreementId, amount);
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage(
+        result.nextStep === "AGREEMENT_COMPLETED"
+          ? "Payment recorded — this debt is now fully settled."
+          : `Payment of NGN ${amount.toLocaleString()} recorded.`
+      );
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to record the payment.");
+    }
+  }
+
   async function onVerifyIdentity() {
     if (!session) {
       return;
@@ -635,10 +734,10 @@ function AppContent() {
     setMessage(null);
 
     try {
-      const [nextDetail, nextCycles, nextGovernance] = await Promise.all([
-        getGroupDetail(session.tokens.accessToken, group.id),
-        listGroupCycles(session.tokens.accessToken, group.id),
-        listGovernanceProposals(session.tokens.accessToken, group.id)
+      const nextDetail = await getGroupDetail(session.tokens.accessToken, group.id);
+      const [nextCycles, nextGovernance] = await Promise.all([
+        listVisibleGroupCycles(session.tokens.accessToken, group.id, nextDetail.currentUser.isMember),
+        listVisibleGovernanceProposals(session.tokens.accessToken, group.id, nextDetail.currentUser.isMember)
       ]);
       setSelectedGroupDetail(nextDetail);
       setCycles(nextCycles.cycles);
@@ -861,10 +960,14 @@ function AppContent() {
     }
   }
 
-  async function onProposeP2PAgreement() {
-    if (!session || !p2pBorrowerEmail.trim() || !p2pPrincipalAmount || !p2pDueAt) {
-      setMessage("Fill in borrower email, principal, and due date before proposing.");
-      return;
+  async function onProposeP2PAgreement(): Promise<PublicP2PAgreement | undefined> {
+    if (!session || (!p2pBorrowerEmail.trim() && !p2pBorrowerPhone.trim()) || !p2pPrincipalAmount || !p2pDueAt) {
+      setMessage("Fill in borrower email or phone, principal, and due date before proposing.");
+      return undefined;
+    }
+    if (!p2pBorrowerEmail.trim() && p2pBorrowerName.trim().length < 2) {
+      setMessage("Add the borrower's name when inviting by phone.");
+      return undefined;
     }
 
     setLoading("p2p");
@@ -872,26 +975,26 @@ function AppContent() {
 
     try {
       const created = await proposeP2PAgreement(session.tokens.accessToken, {
-        borrowerEmail: p2pBorrowerEmail.trim(),
+        borrowerEmail: p2pBorrowerEmail.trim() || undefined,
+        borrowerName: p2pBorrowerName.trim() || undefined,
         principalAmount: Number(p2pPrincipalAmount),
         interestAmount: p2pInterestAmount ? Number(p2pInterestAmount) : undefined,
         purpose: p2pPurpose.trim() || undefined,
+        governingLawCountry: "NG",
         dueAt: new Date(p2pDueAt).toISOString(),
         borrowerPhone: p2pBorrowerPhone.trim() || undefined,
         borrowerWhatsappOptIn: p2pBorrowerWhatsappOptIn
       });
       setP2pBorrowerEmail("");
+      setP2pBorrowerName("");
       setP2pPurpose("");
       setP2pBorrowerPhone("");
       setP2pBorrowerWhatsappOptIn(false);
       setMyP2PAgreements(await listMyP2PAgreements(session.tokens.accessToken));
-      setMessage(
-        created.agreement.whatsappInviteSentAt
-          ? "Loan agreement proposed and a WhatsApp invite was sent to the borrower."
-          : "Loan agreement proposed. Awaiting the borrower's response."
-      );
+      return created.agreement;
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to propose loan agreement.");
+      return undefined;
     } finally {
       setLoading("idle");
     }
@@ -907,11 +1010,90 @@ function AppContent() {
         dueAt: new Date(payload.dueAt).toISOString(),
       });
       setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage("Trade credit agreement recorded. Share the WhatsApp notice with the buyer if needed.");
+      return created.agreement;
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onRespondToTradeCreditAgreement(agreementId: string, status: "ACCEPTED" | "DECLINED") {
+    if (!session) {
+      return;
+    }
+
+    setLoading("tradecredit");
+    setMessage(null);
+
+    try {
+      await respondToTradeCreditAgreement(session.tokens.accessToken, agreementId, status);
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
       setMessage(
-        created.agreement.whatsappInviteSentAt
-          ? "Trade credit agreement proposed and a WhatsApp invite was sent to the buyer."
-          : "Trade credit agreement proposed. Awaiting the buyer's response."
+        status === "ACCEPTED"
+          ? "Trade credit accepted. Repayment tracking is now active."
+          : "Trade credit declined."
       );
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to respond to trade credit.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onCancelTradeCreditAgreement(agreementId: string) {
+    if (!session) {
+      return;
+    }
+
+    setLoading("tradecredit");
+    setMessage(null);
+
+    try {
+      await cancelTradeCreditAgreement(session.tokens.accessToken, agreementId);
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage("Trade credit proposal cancelled.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to cancel trade credit.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onRepayTradeCreditAgreement(agreementId: string) {
+    if (!session || !tradeCreditRepaymentAmount || Number(tradeCreditRepaymentAmount) <= 0) {
+      setMessage("Enter a valid repayment amount.");
+      return;
+    }
+
+    setLoading("tradecredit");
+    setMessage(null);
+
+    try {
+      await repayTradeCreditAgreement(session.tokens.accessToken, agreementId, Number(tradeCreditRepaymentAmount));
+      setTradeCreditRepaymentAmount("");
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage("Trade credit repayment recorded.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to repay trade credit.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onEvaluateTradeCreditAgreement(agreementId: string) {
+    if (!session) {
+      return;
+    }
+
+    setLoading("tradecredit");
+    setMessage(null);
+
+    try {
+      await evaluateTradeCreditAgreement(session.tokens.accessToken, agreementId);
+      setMyTradeCreditAgreements(await listMyTradeCreditAgreements(session.tokens.accessToken));
+      setMessage("Trade credit agreement evaluated.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to evaluate trade credit.");
     } finally {
       setLoading("idle");
     }
@@ -1006,9 +1188,9 @@ function AppContent() {
     try {
       await consentToJoinGroup(session.tokens.accessToken, selectedGroup.id, "assist-mobile-v1", joinAdminFeeMode);
       setSelectedGroupDetail(await getGroupDetail(session.tokens.accessToken, selectedGroup.id));
-      setMessage("Consent saved. You can now join if all requirements are met.");
+      setMessage("Done — you've agreed to the group rules. You can now join once you meet the requirements.");
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Unable to save join consent.");
+      setMessage(caught instanceof Error ? caught.message : "Could not save your agreement. Please try again.");
     } finally {
       setLoading("idle");
     }
@@ -1058,11 +1240,18 @@ function AppContent() {
     }
 
     const contributionAmount = Number(newContributionAmount);
-    const memberCap = Number(newMemberCap);
+    // Member cap is optional: empty means no fixed cap — the admin keeps
+    // inviting until the group is started for contribution.
+    const trimmedCap = newMemberCap.trim();
+    const memberCap = trimmedCap === "" ? undefined : Number(trimmedCap);
     const adminFeeAmount = newAdminFeeEnabled ? Number(newAdminFeeAmount) : 0;
 
-    if (!newGroupName.trim() || !Number.isFinite(contributionAmount) || !Number.isFinite(memberCap) || !Number.isFinite(adminFeeAmount)) {
-      setMessage("Enter a valid group name, contribution amount, member cap, and admin fee.");
+    if (!newGroupName.trim() || !Number.isFinite(contributionAmount) || !Number.isFinite(adminFeeAmount)) {
+      setMessage("Enter a valid group name, contribution amount, and admin fee.");
+      return;
+    }
+    if (memberCap !== undefined && (!Number.isInteger(memberCap) || memberCap < 2 || memberCap > 200)) {
+      setMessage("Member count must be a whole number between 2 and 200, or left empty.");
       return;
     }
 
@@ -1075,10 +1264,10 @@ function AppContent() {
         adminFeeEnabled: newAdminFeeEnabled,
         collectionMethod: "WALLET",
         contributionAmount,
-        contributionFrequency: "MONTHLY",
+        contributionFrequency: newContributionFrequency,
         description: "Created from Assist NG mobile.",
         enforcementMode: "STANDARD",
-        memberCap,
+        ...(memberCap !== undefined ? { memberCap } : {}),
         name: newGroupName.trim(),
         payoutMethod: "ROTATIONAL",
         trustTier: "STANDARD",
@@ -1107,6 +1296,63 @@ function AppContent() {
       setMessage("Group started. Cycle 1 is ready for members.");
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to start group.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onInviteGroupMember(email: string, message: string) {
+    if (!session || !selectedGroup || !email.trim()) {
+      return;
+    }
+
+    setLoading("groupInvite");
+    setMessage(null);
+
+    try {
+      await inviteGroupMember(session.tokens.accessToken, selectedGroup.id, email, message);
+      await loadDashboard(session.tokens.accessToken, selectedGroup.id);
+      setMessage(`Invitation sent to ${email.trim()}.`);
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to send invitation.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onProposeGroupMemberExit(targetUserId: string, reason: string) {
+    if (!session || !selectedGroup || !targetUserId || reason.trim().length < 5) {
+      return;
+    }
+
+    setLoading("groupProposal");
+    setMessage(null);
+
+    try {
+      await proposeMemberExit(session.tokens.accessToken, selectedGroup.id, targetUserId, reason);
+      await loadDashboard(session.tokens.accessToken, selectedGroup.id);
+      setMessage("Removal vote started. Members can now vote.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to start the vote.");
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onProposeGroupPayoutOrder(proposedOrder: string[]) {
+    if (!session || !selectedGroup || proposedOrder.length < 2) {
+      return;
+    }
+
+    setLoading("groupProposal");
+    setMessage(null);
+
+    try {
+      await proposePayoutOrder(session.tokens.accessToken, selectedGroup.id, proposedOrder);
+      await loadDashboard(session.tokens.accessToken, selectedGroup.id);
+      setMessage("Payout-order vote started. Members can now vote.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to start the vote.");
     } finally {
       setLoading("idle");
     }
@@ -1181,7 +1427,11 @@ function AppContent() {
       nextMyCooperativeInvitations,
       nextMyReports,
       nextMyP2PAgreements,
-      nextMyTradeCreditAgreements
+      nextMyTradeCreditAgreements,
+      nextSavedCustomers,
+      nextBusinessCatalog,
+      nextBusinessProfile,
+      nextSentDocuments
     ] = await Promise.all([
       listGroups(accessToken),
       getMyAssistScore(accessToken),
@@ -1194,13 +1444,23 @@ function AppContent() {
       listMyCooperativeInvitations(accessToken),
       listMyReports(accessToken),
       listMyP2PAgreements(accessToken),
-      listMyTradeCreditAgreements(accessToken).catch(() => ({ agreements: [] as PublicTradeCreditAgreement[] }))
+      listMyTradeCreditAgreements(accessToken).catch(
+        (): TradeCreditAgreementsMineListResponse => ({ agreements: [] })
+      ),
+      listCustomers(accessToken).catch((): CustomersListResponse => ({ customers: [] })),
+      listBusinessCatalog(accessToken).catch((): BusinessCatalogListResponse => ({ items: [] })),
+      getBusinessProfile(accessToken).catch((): BusinessProfileResponse => ({ profile: null })),
+      listDocuments(accessToken).catch((): DocumentsListResponse => ({ documents: [] }))
     ]);
     setCooperatives(nextCooperatives);
     setMyCooperativeInvitations(nextMyCooperativeInvitations);
     setMyReports(nextMyReports);
     setMyP2PAgreements(nextMyP2PAgreements);
     setMyTradeCreditAgreements(nextMyTradeCreditAgreements);
+    setSavedCustomers(nextSavedCustomers);
+    setBusinessCatalog(nextBusinessCatalog);
+    setBusinessProfile(nextBusinessProfile);
+    setSentDocuments(nextSentDocuments);
     if (nextCooperatives.cooperatives[0]) {
       setSelectedCooperative(await getCooperativeDetail(accessToken, nextCooperatives.cooperatives[0].id));
     }
@@ -1209,13 +1469,13 @@ function AppContent() {
       nextGroups.groups.find((group) => group.status === "ACTIVE") ??
       nextGroups.groups[0] ??
       null;
-    const [nextDetail, nextCycles, nextGovernance] = nextSelectedGroup
+    const nextDetail = nextSelectedGroup ? await getGroupDetail(accessToken, nextSelectedGroup.id) : null;
+    const [nextCycles, nextGovernance] = nextSelectedGroup
       ? await Promise.all([
-          getGroupDetail(accessToken, nextSelectedGroup.id),
-          listGroupCycles(accessToken, nextSelectedGroup.id),
-          listGovernanceProposals(accessToken, nextSelectedGroup.id)
+          listVisibleGroupCycles(accessToken, nextSelectedGroup.id, Boolean(nextDetail?.currentUser.isMember)),
+          listVisibleGovernanceProposals(accessToken, nextSelectedGroup.id, Boolean(nextDetail?.currentUser.isMember))
         ])
-      : [null, { cycles: [] }, { proposals: [] }];
+      : [{ cycles: [] }, { proposals: [] }];
 
     setGroups(nextGroups.groups);
     setSelectedGroup(nextSelectedGroup);
@@ -1297,6 +1557,7 @@ function AppContent() {
     setSession(null);
     setMobileTab("home");
     setMobileMenuOpen(false);
+    setMobileOverflowOpen(false);
     setGroups([]);
     setSelectedGroup(null);
     setSelectedGroupDetail(null);
@@ -1318,12 +1579,27 @@ function AppContent() {
     ) ??
     cycles.find((cycle) => cycle.state === "PAID") ??
     null;
-  const primaryMobileTabs = session ? mobileTabsForRole(session.user.role) : [];
+  const primaryMobileTabs = session
+    ? mobileTabsForRole(session.user.role).map((tab) =>
+        tab.id === "account" ? ({ ...tab, id: "more", label: "More", icon: "...", tone: "neutral" } as MobileTabDef) : tab
+      )
+    : [];
   const overflowMobileTabs = session ? mobileOverflowFor(session.user.role) : [];
 
   function onSelectMobileTab(tab: MobileTab) {
     setMobileTab(tab);
     setMobileMenuOpen(false);
+    setMobileOverflowOpen(false);
+  }
+
+  function onSelectBottomTab(tab: MobileTabAction) {
+    if (tab === "more") {
+      setMobileOverflowOpen((open) => !open);
+      setMobileMenuOpen(false);
+      setNotificationsOpen(false);
+      return;
+    }
+    onSelectMobileTab(tab);
   }
 
   return (
@@ -1356,7 +1632,11 @@ function AppContent() {
                 <Pressable
                   accessibilityLabel="Open menu"
                   accessibilityRole="button"
-                  onPress={() => { setMobileMenuOpen((open) => !open); setNotificationsOpen(false); }}
+                  onPress={() => {
+                    setMobileMenuOpen((open) => !open);
+                    setMobileOverflowOpen(false);
+                    setNotificationsOpen(false);
+                  }}
                   style={styles.mobileHamburger}
                 >
                   <Text style={styles.mobileHamburgerIcon}>{mobileMenuOpen ? "✕" : "≡"}</Text>
@@ -1368,7 +1648,11 @@ function AppContent() {
                 <Pressable
                   accessibilityLabel={`Notifications, ${notifications.unreadCount} unread`}
                   accessibilityRole="button"
-                  onPress={() => { setNotificationsOpen((open) => !open); setMobileMenuOpen(false); }}
+                  onPress={() => {
+                    setNotificationsOpen((open) => !open);
+                    setMobileMenuOpen(false);
+                    setMobileOverflowOpen(false);
+                  }}
                   style={styles.notifBell}
                 >
                   <Text style={styles.notifBellIcon}>{notificationsOpen ? "✕" : "🔔"}</Text>
@@ -1436,10 +1720,11 @@ function AppContent() {
                 </View>
               ) : null}
               {mobileMenuOpen ? (
-                <MobileOverflowMenu
-                  activeTab={mobileTab}
-                  onSelectTab={onSelectMobileTab}
-                  tabs={overflowMobileTabs}
+                <MobileAccountMenu
+                  onAccount={() => onSelectMobileTab("account")}
+                  onChatSupport={() => Linking.openURL("mailto:support@assist.ng")}
+                  onPrivacyPolicy={() => Linking.openURL("https://assist.ng/privacy")}
+                  onSignOut={onSignOut}
                 />
               ) : null}
 
@@ -1447,8 +1732,10 @@ function AppContent() {
                 <AccountScreen
                   user={session?.user}
                   onSignOut={onSignOut}
-                  identity={identity}
+                  identityVerified={Boolean(verificationStatus?.verification?.identityVerified)}
                   onNavigateTab={onSelectMobileTab}
+                  businessProfile={session.user.role === "GROUP_ADMIN" ? businessProfile.profile : null}
+                  onSubmitCac={onSubmitBusinessCac}
                 />
               ) : null}
 
@@ -1491,6 +1778,7 @@ function AppContent() {
                     adminFeeAmount={newAdminFeeAmount}
                     adminFeeEnabled={newAdminFeeEnabled}
                     contributionAmount={newContributionAmount}
+                    contributionFrequency={newContributionFrequency}
                     disabled={loading !== "idle"}
                     groupName={newGroupName}
                     isSubmitting={loading === "createGroup"}
@@ -1499,6 +1787,7 @@ function AppContent() {
                     setAdminFeeAmount={setNewAdminFeeAmount}
                     setAdminFeeEnabled={setNewAdminFeeEnabled}
                     setContributionAmount={setNewContributionAmount}
+                    setContributionFrequency={setNewContributionFrequency}
                     setGroupName={setNewGroupName}
                     setMemberCap={setNewMemberCap}
                   />
@@ -1506,16 +1795,30 @@ function AppContent() {
               )}
 
               <GroupsCard
+                currentUserId={session.user.id}
+                cycles={cycles}
                 disabled={loading !== "idle"}
+                governanceProposals={governanceProposals.proposals}
                 groups={groups}
+                isInviting={loading === "groupInvite"}
+                isPaying={loading === "pay"}
+                isProposing={loading === "groupProposal"}
+                isStartingGroup={loading === "admin"}
                 isSubmitting={loading === "group"}
                 joinMessage={joinMessage}
                 joinAdminFeeMode={joinAdminFeeMode}
+                lastPayment={lastPayment}
+                onCastVote={onCastVote}
                 onConsent={onConsentToJoinGroup}
+                onInviteMember={onInviteGroupMember}
                 onJoin={onJoinSelectedGroup}
+                onPay={onPay}
+                onProposeMemberExit={onProposeGroupMemberExit}
+                onProposePayoutOrder={onProposeGroupPayoutOrder}
                 onRefresh={onRefresh}
                 onRequestJoin={onRequestToJoinSelectedGroup}
                 onSelect={onSelectGroup}
+                onStartGroup={onStartSelectedGroup}
                 selectedGroup={selectedGroup}
                 selectedGroupDetail={selectedGroupDetail}
                 setJoinMessage={setJoinMessage}
@@ -1538,13 +1841,24 @@ function AppContent() {
               ) : null}
 
               {mobileTab === "trust" ? (
-                <ScoreCard score={assistScore} />
+                <>
+                  <ScoreCard score={assistScore} />
+                  <VerificationChecklist
+                    bankLinked={Boolean(verificationStatus?.verification?.financialProfileVerified)}
+                    emailVerified={session.user.emailVerified}
+                    identityVerified={Boolean(verificationStatus?.verification?.identityVerified)}
+                    isVerifyingIdentity={loading === "identity"}
+                    onVerifyIdentity={onVerifyIdentity}
+                    phoneVerified={session.user.phoneVerified}
+                  />
+                </>
               ) : null}
 
               {mobileTab === "personal-lending" ? (
                 <P2PLoansCard
                   agreements={myP2PAgreements.agreements}
                   borrowerEmail={p2pBorrowerEmail}
+                  borrowerName={p2pBorrowerName}
                   borrowerPhone={p2pBorrowerPhone}
                   borrowerWhatsappOptIn={p2pBorrowerWhatsappOptIn}
                   currentUserId={session.user.id}
@@ -1561,6 +1875,7 @@ function AppContent() {
                   purpose={p2pPurpose}
                   repaymentAmount={p2pRepaymentAmount}
                   setBorrowerEmail={setP2pBorrowerEmail}
+                  setBorrowerName={setP2pBorrowerName}
                   setBorrowerPhone={setP2pBorrowerPhone}
                   setBorrowerWhatsappOptIn={setP2pBorrowerWhatsappOptIn}
                   setDueAt={setP2pDueAt}
@@ -1573,11 +1888,18 @@ function AppContent() {
 
               {mobileTab === "invoice" ? (
                 <InvoiceScreen
-                  businessName={`${session.user.firstName} ${session.user.lastName}`.trim()}
+                  businessName={businessProfile.profile?.businessName ?? `${session.user.firstName} ${session.user.lastName}`.trim()}
+                  businessVerified={Boolean(businessProfile.profile?.verified)}
+                  catalogItems={businessCatalog.items}
                   onSetupTradeCredit={(payload) => {
                     setTradeCreditPrefill({ ...payload, nonce: Date.now() });
                     onSelectMobileTab("tradecredit");
                   }}
+                  savedCustomers={savedCustomers.customers}
+                  onDocumentSent={onDocumentSentSilently}
+                  sentDocuments={sentDocuments.documents}
+                  prefillCustomer={invoiceCustomerPrefill}
+                  prefillDocument={invoiceDocumentPrefill}
                 />
               ) : null}
 
@@ -1586,8 +1908,52 @@ function AppContent() {
                   agreements={myTradeCreditAgreements.agreements}
                   currentUserId={session.user.id}
                   isProposing={loading === "tradecredit"}
+                  onCancel={onCancelTradeCreditAgreement}
+                  onEvaluate={onEvaluateTradeCreditAgreement}
                   onPropose={onProposeTradeCreditFromScreen}
+                  onReminder={(agreementId) => onLogDebtorReminders([agreementId])}
+                  onRepay={onRepayTradeCreditAgreement}
+                  onRespond={onRespondToTradeCreditAgreement}
                   prefill={tradeCreditPrefill}
+                  repaymentAmount={tradeCreditRepaymentAmount}
+                  setRepaymentAmount={setTradeCreditRepaymentAmount}
+                />
+              ) : null}
+
+              {mobileTab === "customers" ? (
+                <CustomersScreen
+                  customers={savedCustomers.customers}
+                  onNewInvoice={(customer) => {
+                    setInvoiceCustomerPrefill({
+                      name: customer.name,
+                      phone: customer.phone,
+                      email: customer.email ?? "",
+                      nonce: Date.now()
+                    });
+                    onSelectMobileTab("invoice");
+                  }}
+                />
+              ) : null}
+
+              {mobileTab === "documents" ? (
+                <DocumentsScreen
+                  documents={sentDocuments.documents}
+                  onDuplicate={(document) => {
+                    setInvoiceDocumentPrefill({ document, nonce: Date.now() });
+                    onSelectMobileTab("invoice");
+                  }}
+                />
+              ) : null}
+
+              {mobileTab === "debtors" ? (
+                <DebtorsScreen
+                  agreements={myTradeCreditAgreements.agreements}
+                  businessName={businessProfile.profile?.businessName ?? `${session.user.firstName} ${session.user.lastName}`.trim()}
+                  businessVerified={Boolean(businessProfile.profile?.verified)}
+                  currentUserId={session.user.id}
+                  onCreateAgreement={() => onSelectMobileTab("tradecredit")}
+                  onRecordPayment={onRecordDebtorRepayment}
+                  onReminderSent={onLogDebtorReminders}
                 />
               ) : null}
 
@@ -1666,29 +2032,40 @@ function AppContent() {
 
               {mobileTab === "home" ? (
                 <>
-                  {(() => {
-                    const hasWallet = Boolean(wallet?.wallet);
-                    if (!hasWallet) {
-                      return (
-                        <AlertBanner
-                          body="Your wallet powers contributions, lending repayments, and payouts. It takes a minute."
-                          title="Complete your wallet setup"
-                          tone="info"
-                        />
-                      );
-                    }
-                    return null;
-                  })()}
+                  {/* Businesses collect into their own bank account (Mono link),
+                      so the wallet setup/hero only applies to non-business roles. */}
+                  {session.user.role !== "GROUP_ADMIN" && !wallet?.wallet ? (
+                    <AlertBanner
+                      body="Your wallet powers contributions, lending repayments, and payouts. It takes a minute."
+                      title="Complete your wallet setup"
+                      tone="info"
+                    />
+                  ) : null}
 
-                  <WalletHeroCard
-                    accountType={session.user.role === "GROUP_ADMIN" ? "BUSINESS" : "INDIVIDUAL"}
-                    balance={wallet?.wallet?.balance ?? 0}
-                    hasWallet={Boolean(wallet?.wallet)}
-                    onNavigate={setMobileTab}
-                  />
+                  {session.user.role !== "GROUP_ADMIN" ? (
+                    <WalletHeroCard
+                      accountType="INDIVIDUAL"
+                      balance={wallet?.wallet?.balance ?? 0}
+                      hasWallet={Boolean(wallet?.wallet)}
+                      onNavigate={setMobileTab}
+                    />
+                  ) : null}
 
                   {session.user.role === "GROUP_ADMIN" ? (
-                    <BusinessDashboardCard assistScore={assistScore} onNavigate={setMobileTab} user={session.user} agreements={myTradeCreditAgreements.agreements} userId={session.user.id} />
+                    <BusinessDashboardCard
+                      assistScore={assistScore}
+                      onNavigate={setMobileTab}
+                      user={session.user}
+                      agreements={myTradeCreditAgreements.agreements}
+                      userId={session.user.id}
+                      identityVerified={Boolean(verificationStatus?.verification?.identityVerified)}
+                      bankLinked={Boolean(verificationStatus?.verification?.financialProfileVerified)}
+                      onLinkBank={() =>
+                        setMessage(
+                          "Bank linking with Mono is on the way. You'll connect the account your customers already pay into — no need to change how you collect."
+                        )
+                      }
+                    />
                   ) : session.user.role === "COOPERATIVE_ADMIN" ? (
                     <CooperativeDashboardCard groups={groups} onNavigate={setMobileTab} user={session.user} />
                   ) : (
@@ -1860,6 +2237,13 @@ function AppContent() {
                     <Field label="First name" onChangeText={setFirstName} value={firstName} />
                     <Field label="Last name" onChangeText={setLastName} value={lastName} />
                   </View>
+                  {selectedAccountRole === "GROUP_ADMIN" ? (
+                    <Field
+                      label="Business name (as your customers know it)"
+                      onChangeText={setSignupBusinessName}
+                      value={signupBusinessName}
+                    />
+                  ) : null}
                   <Field
                     autoCapitalize="none"
                     keyboardType="email-address"
@@ -1963,10 +2347,30 @@ function AppContent() {
           {message ? <Text style={styles.message}>{message}</Text> : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setMobileOverflowOpen(false)}
+        transparent
+        visible={Boolean(session && mobileOverflowOpen)}
+      >
+        <View style={styles.mobileMoreBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMobileOverflowOpen(false)} />
+          <View style={[styles.mobileMoreSheet, { paddingBottom: (Platform.OS === "android" ? insets.bottom : 8) + 16 }]}>
+            <View style={styles.mobileMoreHandle} />
+            <MobileOverflowMenu activeTab={mobileTab} onSelectTab={onSelectMobileTab} tabs={overflowMobileTabs} />
+          </View>
+        </View>
+      </Modal>
       {session ? (
-        <MobileTabBar activeTab={mobileTab} onSelectTab={onSelectMobileTab} tabs={primaryMobileTabs} bottomInset={insets.bottom} />
+        <MobileTabBar
+          activeTab={mobileTab}
+          overflowOpen={mobileOverflowOpen}
+          onSelectTab={onSelectBottomTab}
+          tabs={primaryMobileTabs}
+          bottomInset={insets.bottom}
+        />
       ) : null}
-      <StatusBar style="dark" />
+      <StatusBar style={nativePage.statusBarStyle} />
     </SafeAreaView>
   );
 }
@@ -1976,6 +2380,42 @@ export default function App() {
     <SafeAreaProvider>
       <AppContent />
     </SafeAreaProvider>
+  );
+}
+
+function MobileAccountMenu({
+  onAccount,
+  onChatSupport,
+  onPrivacyPolicy,
+  onSignOut
+}: {
+  onAccount: () => void;
+  onChatSupport: () => void;
+  onPrivacyPolicy: () => void;
+  onSignOut: () => void;
+}) {
+  const items = [
+    { label: "Account", detail: "Profile and verification", marker: "A", onPress: onAccount },
+    { label: "Privacy policy", detail: "How Assist handles data", marker: "P", onPress: onPrivacyPolicy },
+    { label: "Chat support", detail: "Get help from Assist", marker: "?", onPress: onChatSupport },
+    { label: "Sign out", detail: "Leave this session", marker: "X", onPress: onSignOut, danger: true }
+  ];
+
+  return (
+    <View style={styles.accountMenuPanel}>
+      <Text style={styles.accountMenuTitle}>Menu</Text>
+      {items.map((item) => (
+        <Pressable accessibilityRole="button" key={item.label} onPress={item.onPress} style={styles.accountMenuItem}>
+          <View style={[styles.accountMenuMarker, item.danger && styles.accountMenuMarkerDanger]}>
+            <Text style={[styles.accountMenuMarkerText, item.danger && styles.accountMenuMarkerTextDanger]}>{item.marker}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.accountMenuItemLabel, item.danger && styles.accountMenuItemLabelDanger]}>{item.label}</Text>
+            <Text style={styles.accountMenuItemDetail}>{item.detail}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -2211,6 +2651,7 @@ function newInvoiceItem(description = "", quantity = "", unitCost = ""): Invoice
 
 function buildInvoiceHtml(params: {
   businessName: string;
+  businessVerified?: boolean;
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
@@ -2219,7 +2660,7 @@ function buildInvoiceHtml(params: {
   amountPaid: number;
   balance: number;
 }): string {
-  const { businessName, customerName, customerPhone, customerEmail, items, totalSold, amountPaid, balance } = params;
+  const { businessName, businessVerified, customerName, customerPhone, customerEmail, items, totalSold, amountPaid, balance } = params;
   const rows = items
     .filter((i) => i.description)
     .map((i) => {
@@ -2251,9 +2692,10 @@ function buildInvoiceHtml(params: {
     tr.bal td { font-size: 16px; font-weight: 800; border-top: 2px solid #0b1f33; border-bottom: none; padding-top: 12px; }
     .note { margin-top: 16px; padding-top: 16px; border-top: 1px solid #c8d6e5; color: #526578; font-size: 12px; }
     .foot { margin-top: 28px; color: #8794a3; font-size: 11px; text-align: center; }
+    .verified { display: inline-block; background: #d4f3dd; color: #0a4a1f; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 900; margin-left: 8px; vertical-align: middle; }
   </style></head><body>
     <div class="head">
-      <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}</div><div class="sub">Powered by ASSIST NG</div></div>
+      <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}${businessVerified ? '<span class="verified">✓ VERIFIED BUSINESS</span>' : ""}</div><div class="sub">Powered by ASSIST NG</div></div>
       <div class="badge">INVOICE</div>
     </div>
     <div class="meta">
@@ -2275,12 +2717,150 @@ function buildInvoiceHtml(params: {
 type InvoiceItem = { id: string; description: string; quantity: string; unitCost: string };
 type InvoiceMode = "choice" | "scan" | "manual" | "review";
 
+/**
+ * The business's sales paper trail: every invoice and receipt ever sent,
+ * filterable by kind and searchable by customer — whether or not anything
+ * was owed at the time.
+ */
+function DocumentHistory({
+  documents,
+  onResend
+}: {
+  documents: PublicBusinessDocument[];
+  onResend?: (doc: PublicBusinessDocument) => void;
+}) {
+  type DocFilter = "all" | "INVOICE" | "RECEIPT";
+  const [filter, setFilter] = useState<DocFilter>("all");
+  const [query, setQuery] = useState("");
+  const groupedDocuments = useMemo(() => groupBusinessDocuments(documents), [documents]);
+
+  if (documents.length === 0) {
+    return null;
+  }
+
+  const q = query.trim().toLowerCase();
+  const visible = groupedDocuments.filter((group) => {
+    const doc = group.document;
+    if (filter !== "all" && doc.kind !== filter) {
+      return false;
+    }
+    if (!q) {
+      return true;
+    }
+    return doc.customerName.toLowerCase().includes(q) || (doc.customerPhone ?? "").includes(q);
+  });
+
+  return (
+    <View style={[styles.card, { marginTop: 16 }]}>
+      <View style={styles.cardHeader}>
+        <Text style={styles.sectionTitle}>Sent documents</Text>
+        <Text style={styles.textButton}>{groupedDocuments.length}</Text>
+      </View>
+
+      <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+        {(
+          [
+            ["all", "All"],
+            ["INVOICE", "Invoices"],
+            ["RECEIPT", "Receipts"],
+          ] as const
+        ).map(([key, label]) => {
+          const active = filter === key;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={key}
+              onPress={() => setFilter(key)}
+              style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
+            >
+              <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <TextInput
+        accessibilityLabel="Search sent documents"
+        onChangeText={setQuery}
+        placeholder="Search customer name or phone"
+        placeholderTextColor={theme.onSurfaceVariant}
+        style={styles.input}
+        value={query}
+      />
+
+      {onResend ? (
+        <Text style={[styles.emptyText, { marginBottom: 6 }]}>Tap a document to resend or duplicate it.</Text>
+      ) : null}
+
+      {visible.length === 0 ? (
+        <Text style={styles.emptyText}>Nothing matches this filter.</Text>
+      ) : (
+        visible.slice(0, 20).map((group) => {
+          const doc = group.document;
+          const isInvoice = doc.kind === "INVOICE";
+          const channels = [...new Set(group.deliveries.map((delivery) => delivery.channel))]
+            .map((channel) => (channel === "WHATSAPP" ? "WhatsApp" : "PDF"))
+            .join(" + ");
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={group.id}
+              onPress={() => onResend?.(doc)}
+              style={styles.transactionRow}
+            >
+              <View style={styles.transactionIcon}>
+                <Text style={styles.transactionIconText}>{isInvoice ? "📄" : "🧾"}</Text>
+              </View>
+              <View style={styles.transactionDetails}>
+                <Text numberOfLines={1} style={styles.transactionTitle}>
+                  {doc.customerName}
+                </Text>
+                <Text style={styles.transactionMeta}>
+                  {isInvoice ? "Invoice" : "Receipt"} · {new Date(group.firstSentAt).toLocaleDateString()} ·{" "}
+                  {channels}
+                  {group.deliveries.length > 1 ? ` · ${group.deliveries.length} sends` : ""}
+                </Text>
+              </View>
+              <View style={styles.transactionAmountColumn}>
+                <Text style={styles.transactionAmountDebit}>₦{doc.totalSold.toLocaleString()}</Text>
+                {doc.balance > 0 ? (
+                  <Text style={[styles.transactionMeta, { color: theme.danger }]}>
+                    ₦{doc.balance.toLocaleString()} owing
+                  </Text>
+                ) : (
+                  <Text style={[styles.transactionMeta, { color: theme.success }]}>Paid in full</Text>
+                )}
+              </View>
+            </Pressable>
+          );
+        })
+      )}
+    </View>
+  );
+}
+
 function InvoiceScreen({
   businessName: initialBusinessName,
+  businessVerified = false,
+  catalogItems = [],
   onSetupTradeCredit,
+  savedCustomers = [],
+  onDocumentSent,
+  sentDocuments = [],
+  prefillCustomer,
+  prefillDocument,
 }: {
   businessName: string;
+  businessVerified?: boolean;
+  catalogItems?: PublicBusinessCatalogItem[];
   onSetupTradeCredit: (payload: { buyerPhone: string; creditAmount: string; goodsDescription: string }) => void;
+  savedCustomers?: PublicBusinessCustomer[];
+  onDocumentSent?: (payload: RecordDocumentPayload) => void;
+  sentDocuments?: PublicBusinessDocument[];
+  prefillCustomer?: { name: string; phone: string; email: string; nonce: number } | null;
+  prefillDocument?: { document: PublicBusinessDocument; nonce: number } | null;
 }) {
   // Navigation
   const [mode, setMode] = useState<InvoiceMode>("choice");
@@ -2298,9 +2878,67 @@ function InvoiceScreen({
   const [totalSold, setTotalSold] = useState("");
   const [amountPaid, setAmountPaid] = useState("");
 
+  // Line items drive the total: as soon as any row has quantity × cost, the
+  // Total sold field fills itself (and keeps updating as rows change).
+  const itemsTotal = items.reduce(
+    (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitCost) || 0),
+    0
+  );
+  useEffect(() => {
+    if (itemsTotal > 0) {
+      setTotalSold(String(itemsTotal));
+    }
+  }, [itemsTotal]);
+
   const balance = Math.max(0, (Number(totalSold) || 0) - (Number(amountPaid) || 0));
   const waNumber = invoiceWhatsAppNumber(customerPhone);
-  const canCreateTrade = customerName.trim() && waNumber.length >= 11 && balance > 0;
+  // Invoices/receipts go out whether or not anything is owed — a fully paid
+  // receipt is still a customer touchpoint worth documenting.
+  const canSend = Boolean(customerName.trim() && waNumber.length >= 11 && (Number(totalSold) || 0) > 0);
+  const canCreateTrade = canSend && balance > 0;
+
+  function recordSentDocument(channel: "PDF" | "WHATSAPP") {
+    onDocumentSent?.({
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim() || undefined,
+      customerEmail: customerEmail.trim() || undefined,
+      items: items
+        .filter((i) => i.description)
+        .map((i) => ({ description: i.description, quantity: i.quantity, unitCost: i.unitCost })),
+      totalSold: Number(totalSold) || 0,
+      amountPaid: Number(amountPaid) || 0,
+      channel,
+      fromScan: Boolean(imageUri)
+    });
+  }
+
+  // Coming from the Customers screen: pre-fill the customer and jump
+  // straight to the form — same nonce pattern the trade-credit prefill uses.
+  useEffect(() => {
+    if (!prefillCustomer) return;
+    setCustomerName(prefillCustomer.name);
+    setCustomerPhone(prefillCustomer.phone);
+    setCustomerEmail(prefillCustomer.email);
+    setMode("manual");
+  }, [prefillCustomer?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!prefillDocument) return;
+    const doc = prefillDocument.document;
+    setCustomerName(doc.customerName);
+    setCustomerPhone(doc.customerPhone ?? "");
+    setCustomerEmail(doc.customerEmail ?? "");
+    setItems(
+      doc.items.length > 0
+        ? doc.items.map((item) => newInvoiceItem(item.description, item.quantity ?? "", item.unitCost ?? ""))
+        : [newInvoiceItem("Document total", "1", String(doc.totalSold))]
+    );
+    setTotalSold(String(doc.totalSold));
+    setAmountPaid(doc.amountPaid > 0 ? String(doc.amountPaid) : "");
+    setImageUri(null);
+    setFeedback(`Loaded ${doc.kind === "INVOICE" ? "invoice" : "receipt"} for ${doc.customerName}. Review and send.`);
+    setMode("manual");
+  }, [prefillDocument?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Photo is kept as a visual reference; the trader fills the details below.
   // Automatic text detection (OCR) needs a native build and will be added as a
@@ -2335,13 +2973,43 @@ function InvoiceScreen({
     setItems((c) => c.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   }
 
+  function updateItemDescription(id: string, description: string) {
+    const catalogItem = catalogItems.find((item) => item.name.toLowerCase() === description.trim().toLowerCase());
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              description,
+              unitCost: catalogItem?.unitPrice && !item.unitCost ? String(catalogItem.unitPrice) : item.unitCost
+            }
+          : item
+      )
+    );
+  }
+
+  function applyCatalogItem(catalogItem: PublicBusinessCatalogItem) {
+    setItems((current) => {
+      const emptyIndex = current.findIndex((item) => !item.description.trim());
+      const nextItem = newInvoiceItem(
+        catalogItem.name,
+        "1",
+        catalogItem.unitPrice ? String(catalogItem.unitPrice) : ""
+      );
+      if (emptyIndex === -1) {
+        return [...current, nextItem];
+      }
+      return current.map((item, index) => (index === emptyIndex ? nextItem : item));
+    });
+  }
+
   function removeItem(id: string) {
     setItems((c) => c.length > 1 ? c.filter((i) => i.id !== id) : c);
   }
 
   async function generateAndSendPDF() {
-    if (!canCreateTrade) {
-      setFeedback("Customer name, phone, and balance are required.");
+    if (!canSend) {
+      setFeedback("Customer name, phone, and total amount are required.");
       return;
     }
     setBusy(true);
@@ -2349,6 +3017,7 @@ function InvoiceScreen({
     try {
       const html = buildInvoiceHtml({
         businessName: initialBusinessName,
+        businessVerified,
         customerName,
         customerPhone,
         customerEmail,
@@ -2365,8 +3034,14 @@ function InvoiceScreen({
           dialogTitle: `Send receipt/invoice to ${customerName}`,
         });
       }
-      // After PDF sent, create trade credit
-      await createTradeCredit();
+      recordSentDocument("PDF");
+      if (balance > 0) {
+        // Unpaid balance → hand off to trade credit so the debt is tracked.
+        await createTradeCredit();
+      } else {
+        setFeedback(`Receipt sent. ${customerName} saved to your customers.`);
+        resetForm();
+      }
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Could not generate PDF.");
     } finally {
@@ -2379,7 +3054,7 @@ function InvoiceScreen({
     const itemDescriptions = items
       .filter((i) => i.description)
       .map((i) => `${i.description} (${i.quantity || "0"} × ${i.unitCost || "0"})`)
-      .join(", ") || "goods sold";
+      .join(", ") || "goods/services sold";
     onSetupTradeCredit({
       buyerPhone: customerPhone,
       creditAmount: String(balance),
@@ -2389,15 +3064,23 @@ function InvoiceScreen({
   }
 
   function sendWhatsAppDirect() {
-    if (!canCreateTrade) {
-      setFeedback("Customer name, phone, and balance are required.");
+    if (!canSend) {
+      setFeedback("Customer name, phone, and total amount are required.");
       return;
     }
-    const msg = `${customerName}, you have a balance of NGN ${balance.toLocaleString()} from goods purchased. Please arrange payment.`;
+    const msg =
+      balance > 0
+        ? `${customerName}, you have a balance of NGN ${balance.toLocaleString()} for goods/services supplied. Please arrange payment.`
+        : `${customerName}, thank you for your payment of NGN ${(Number(totalSold) || 0).toLocaleString()} — paid in full. We look forward to serving you again.`;
     const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
     Linking.openURL(url);
-    // Still create trade credit
-    createTradeCredit();
+    recordSentDocument("WHATSAPP");
+    if (balance > 0) {
+      createTradeCredit();
+    } else {
+      setFeedback(`Message sent. ${customerName} saved to your customers.`);
+      resetForm();
+    }
   }
 
   function resetForm() {
@@ -2440,6 +3123,27 @@ function InvoiceScreen({
             </View>
             <Text style={styles.invoiceChoiceArrow}>→</Text>
           </Pressable>
+
+          <DocumentHistory
+            documents={sentDocuments}
+            onResend={(doc) => {
+              // Load a copy into the form. The sent document remains locked;
+              // edits here create a new send record.
+              setCustomerName(doc.customerName);
+              setCustomerPhone(doc.customerPhone ?? "");
+              setCustomerEmail(doc.customerEmail ?? "");
+              setItems(
+                doc.items.length > 0
+                  ? doc.items.map((item) => newInvoiceItem(item.description, item.quantity ?? "", item.unitCost ?? ""))
+                  : [newInvoiceItem()]
+              );
+              setTotalSold(String(doc.totalSold));
+              setAmountPaid(doc.amountPaid > 0 ? String(doc.amountPaid) : "");
+              setImageUri(null);
+              setFeedback(`Loaded ${doc.kind === "INVOICE" ? "invoice" : "receipt"} for ${doc.customerName}. Review and send.`);
+              setMode("manual");
+            }}
+          />
         </View>
       ) : null}
 
@@ -2483,12 +3187,34 @@ function InvoiceScreen({
         <View>
           <View style={styles.card}>
             <Text style={styles.cardKicker}>Customer information</Text>
+            {savedCustomers.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingBottom: 10 }}
+              >
+                {savedCustomers.slice(0, 8).map((customer) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={customer.id}
+                    onPress={() => {
+                      setCustomerName(customer.name);
+                      setCustomerPhone(customer.phone);
+                      setCustomerEmail(customer.email ?? "");
+                    }}
+                    style={styles.lendingFilterPill}
+                  >
+                    <Text style={styles.lendingFilterPillText}>{customer.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
             <Field label="Customer name" onChangeText={setCustomerName} value={customerName} />
             <Field
               keyboardType="phone-pad"
               label="WhatsApp phone"
               onChangeText={setCustomerPhone}
-              placeholder="+2348012345678"
+              placeholder="0803 123 4567"
               value={customerPhone}
             />
             <Field
@@ -2501,10 +3227,31 @@ function InvoiceScreen({
 
           <View style={styles.card}>
             <Text style={styles.cardKicker}>Items sold</Text>
+            {catalogItems.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingBottom: 10 }}
+              >
+                {catalogItems.slice(0, 12).map((catalogItem) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={catalogItem.id}
+                    onPress={() => applyCatalogItem(catalogItem)}
+                    style={styles.lendingFilterPill}
+                  >
+                    <Text style={styles.lendingFilterPillText}>
+                      {catalogItem.name}
+                      {catalogItem.unitPrice ? ` · NGN ${catalogItem.unitPrice.toLocaleString()}` : ""}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
             {items.map((item) => (
               <View key={item.id} style={styles.invoiceItemRow}>
                 <TextInput
-                  onChangeText={(text) => updateItem(item.id, { description: text })}
+                  onChangeText={(text) => updateItemDescription(item.id, text)}
                   placeholder="Item description"
                   placeholderTextColor={theme.outline}
                   style={[styles.input, { flex: 2 }]}
@@ -2545,7 +3292,7 @@ function InvoiceScreen({
             <Text style={styles.cardKicker}>Amount summary</Text>
             <Field
               keyboardType="default"
-              label="Total sold (NGN)"
+              label={itemsTotal > 0 ? "Total sold (NGN) — auto from items" : "Total sold (NGN)"}
               onChangeText={setTotalSold}
               placeholder="0"
               value={totalSold}
@@ -2567,9 +3314,9 @@ function InvoiceScreen({
 
           <View style={styles.invoiceActionRow}>
             <Pressable
-              disabled={!canCreateTrade || busy}
+              disabled={!canSend || busy}
               onPress={generateAndSendPDF}
-              style={[styles.invoiceActionButton, !canCreateTrade && styles.buttonDisabled]}
+              style={[styles.invoiceActionButton, !canSend && styles.buttonDisabled]}
             >
               {busy ? (
                 <ActivityIndicator color={theme.onPrimary} />
@@ -2578,11 +3325,11 @@ function InvoiceScreen({
               )}
             </Pressable>
             <Pressable
-              disabled={!canCreateTrade}
+              disabled={!canSend}
               onPress={sendWhatsAppDirect}
-              style={[styles.invoiceActionSecondary, !canCreateTrade && styles.buttonDisabled]}
+              style={[styles.invoiceActionSecondary, !canSend && styles.buttonDisabled]}
             >
-              <Text style={[styles.invoiceActionSecondaryText, !canCreateTrade && { opacity: 0.5 }]}>
+              <Text style={[styles.invoiceActionSecondaryText, !canSend && { opacity: 0.5 }]}>
                 📱 Send WhatsApp
               </Text>
             </Pressable>
@@ -2600,27 +3347,46 @@ function InvoiceScreen({
 function TradeCreditScreen({
   agreements,
   currentUserId,
+  onCancel,
+  onEvaluate,
   onPropose,
+  onReminder,
+  onRepay,
+  onRespond,
   isProposing,
   prefill,
+  repaymentAmount,
+  setRepaymentAmount,
 }: {
   agreements: TradeCreditAgreementsMineListResponse["agreements"];
   currentUserId: string;
-  onPropose: (payload: ProposeTradeCreditPayload) => Promise<void>;
+  onCancel: (agreementId: string) => void;
+  onEvaluate: (agreementId: string) => void;
+  onPropose: (payload: ProposeTradeCreditPayload) => Promise<PublicTradeCreditAgreement | undefined>;
+  onReminder: (agreementId: string) => void;
+  onRepay: (agreementId: string) => void;
+  onRespond: (agreementId: string, status: "ACCEPTED" | "DECLINED") => void;
   isProposing: boolean;
   prefill?: TradeCreditPrefill | null;
+  repaymentAmount: string;
+  setRepaymentAmount: (value: string) => void;
 }) {
   type Filter = "all" | "active";
   const [filter, setFilter] = useState<Filter>("all");
   const [proposeOpen, setProposeOpen] = useState(false);
   const [buyerEmail, setBuyerEmail] = useState("");
+  const [buyerName, setBuyerName] = useState("");
   const [goodsDescription, setGoodsDescription] = useState("");
+  const [agreementType, setAgreementType] = useState<"GOODS" | "SERVICE">("GOODS");
+  const [slaSummary, setSlaSummary] = useState("");
   const [creditAmount, setCreditAmount] = useState("50000");
   const [dueAt, setDueAt] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [agreementExecuted, setAgreementExecuted] = useState(false);
+  const [createdAgreement, setCreatedAgreement] = useState<PublicTradeCreditAgreement | null>(null);
+  const [selectedAgreementId, setSelectedAgreementId] = useState<string | null>(null);
 
   // When the invoice flow detects a partial payment, it hands off the customer
   // and outstanding balance here — open the propose form pre-filled.
@@ -2636,22 +3402,43 @@ function TradeCreditScreen({
   async function onSubmitPropose() {
     setFormError(null);
     const amount = Number(creditAmount);
-    if (!buyerEmail.trim() || !goodsDescription.trim() || !dueAt.trim() || !Number.isFinite(amount) || amount < 1000) {
-      setFormError("Buyer email, goods description, due date and an amount of at least NGN 1,000 are required.");
+    if (!buyerEmail.trim() && !buyerPhone.trim()) {
+      setFormError("Buyer phone or Assist email is required.");
+      return;
+    }
+    if (!buyerEmail.trim() && buyerName.trim().length < 2) {
+      setFormError("Enter the buyer's name when creating a phone-only invite.");
+      return;
+    }
+    if (!goodsDescription.trim() || !dueAt.trim() || !Number.isFinite(amount) || amount < 1000) {
+      setFormError("Goods description, due date and an amount of at least NGN 1,000 are required.");
+      return;
+    }
+    if (agreementType === "SERVICE" && slaSummary.trim().length < 5) {
+      setFormError("Add a short SLA for this service agreement.");
       return;
     }
     try {
-      await onPropose({
-        buyerEmail: buyerEmail.trim(),
+      const created = await onPropose({
+        buyerEmail: buyerEmail.trim() || undefined,
+        buyerName: buyerName.trim() || undefined,
         goodsDescription: goodsDescription.trim(),
+        agreementType,
+        slaSummary: agreementType === "SERVICE" ? slaSummary.trim() : undefined,
+        governingLawCountry: "NG",
         creditAmount: amount,
         dueAt: dueAt.trim(),
         buyerPhone: buyerPhone.trim() || undefined,
         buyerWhatsappOptIn: buyerPhone.trim() ? whatsappOptIn : undefined,
       });
+      setCreatedAgreement(created ?? null);
+      setSelectedAgreementId(created?.id ?? null);
       setProposeOpen(false);
       setBuyerEmail("");
+      setBuyerName("");
       setGoodsDescription("");
+      setAgreementType("GOODS");
+      setSlaSummary("");
       setDueAt("");
       setBuyerPhone("");
       setWhatsappOptIn(false);
@@ -2678,6 +3465,7 @@ function TradeCreditScreen({
     if (filter === "active") return a.status === "ACTIVE" || a.status === "PROPOSED";
     return true;
   });
+  const selectedAgreement = selectedAgreementId ? agreements.find((agreement) => agreement.id === selectedAgreementId) ?? null : null;
 
   function statusPalette(status: string): { color: string; label: string } {
     if (status === "COMPLETED") return { color: theme.success, label: "Completed" };
@@ -2687,88 +3475,141 @@ function TradeCreditScreen({
     return { color: theme.onSurfaceVariant, label: status };
   }
 
-  return (
-    <View>
-      <View style={styles.tradeCreateMobileCard}>
-        <Text style={styles.tradeCreateKicker}>New agreement</Text>
-        <Text style={styles.tradeCreateTitle}>Create trade credit</Text>
+  const createdWaNumber = createdAgreement?.buyerPhone ? invoiceWhatsAppNumber(createdAgreement.buyerPhone) : "";
+  const createdAgreementPdfUrl = createdAgreement ? webAppUrl(`/trade-credit/${createdAgreement.id}/pdf`) : "";
+  const createdInviteUrl =
+    createdAgreement && createdWaNumber.length >= 11
+      ? `https://wa.me/${createdWaNumber}?text=${encodeURIComponent(
+          `A trade agreement has been prepared for NGN ${createdAgreement.creditAmount.toLocaleString()} covering ${createdAgreement.goodsDescription}. Due date: ${new Date(createdAgreement.dueAt).toLocaleDateString()}.\n\nOpen the PDF: ${webAppUrl(`/trade-credit/${createdAgreement.id}/pdf`)}\nReview and accept here: ${webAppUrl(`/trade-credit/${createdAgreement.id}`)}`
+        )}`
+      : "";
 
-        <Field
-          keyboardType="email-address"
-          label="Buyer email"
-          onChangeText={setBuyerEmail}
-          value={buyerEmail}
-        />
-        <Field label="Goods / invoice details" onChangeText={setGoodsDescription} value={goodsDescription} />
-        <View style={styles.tradeCreateFieldRow}>
-          <View style={{ flex: 1 }}>
-            <Field
-              keyboardType="phone-pad"
-              label="Credit amount (NGN)"
-              onChangeText={setCreditAmount}
-              value={creditAmount}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
-          </View>
+  const proposalForm = (
+    <View style={styles.tradeCreateMobileCard}>
+      <View style={styles.cardHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.tradeCreateKicker}>New agreement</Text>
+          <Text style={styles.tradeCreateTitle}>Create trade credit</Text>
         </View>
-        <Field
-          keyboardType="phone-pad"
-          label="Buyer phone (optional)"
-          onChangeText={setBuyerPhone}
-          value={buyerPhone}
-        />
-        <Pressable
-          accessibilityRole="button"
-          disabled={!buyerPhone.trim()}
-          onPress={() => setWhatsappOptIn(!whatsappOptIn)}
-          style={[
-            styles.tradeToggleCard,
-            whatsappOptIn && styles.tradeToggleCardActive,
-            !buyerPhone.trim() && styles.buttonDisabled,
-          ]}
-        >
-          <View>
-            <Text style={styles.tradeToggleTitle}>WhatsApp invite</Text>
-            <Text style={styles.tradeToggleBody}>Send the buyer an agreement notice</Text>
-          </View>
-          <Text style={styles.tradeToggleState}>{whatsappOptIn ? "On" : "Off"}</Text>
-        </Pressable>
-        {formError ? (
-          <View style={styles.alertBanner}>
-            <View style={styles.alertBannerIcon}>
-              <Text style={{ color: theme.warning, fontSize: 14, fontWeight: "800" }}>!</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.alertBannerTitle, { color: theme.onWarningContainer }]}>Check the form</Text>
-              <Text style={[styles.alertBannerBody, { color: theme.onWarningContainer }]}>{formError}</Text>
-            </View>
-          </View>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          disabled={isProposing}
-          onPress={onSubmitPropose}
-          style={[styles.primaryButton, isProposing && styles.buttonDisabled]}
-        >
-          {isProposing ? (
-            <ActivityIndicator color={theme.onPrimary} />
-          ) : (
-            <Text style={styles.primaryButtonText}>Generate and send agreement</Text>
-          )}
+        <Pressable accessibilityRole="button" onPress={() => setProposeOpen(false)} style={styles.walletActionClose}>
+          <Text style={styles.walletActionCloseText}>✕</Text>
         </Pressable>
       </View>
 
+      <Field
+        keyboardType="email-address"
+        label="Buyer Assist email (optional)"
+        onChangeText={setBuyerEmail}
+        value={buyerEmail}
+      />
+      <Field
+        label="Customer name (if they're not on Assist)"
+        onChangeText={setBuyerName}
+        value={buyerName}
+      />
+      <View style={styles.tradeCreateFieldRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setAgreementType("GOODS")}
+          style={[styles.tradeToggleCard, { flex: 1 }, agreementType === "GOODS" && styles.tradeToggleCardActive]}
+        >
+          <View>
+            <Text style={styles.tradeToggleTitle}>Goods</Text>
+            <Text style={styles.tradeToggleBody}>Stock or products</Text>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setAgreementType("SERVICE")}
+          style={[styles.tradeToggleCard, { flex: 1 }, agreementType === "SERVICE" && styles.tradeToggleCardActive]}
+        >
+          <View>
+            <Text style={styles.tradeToggleTitle}>Service</Text>
+            <Text style={styles.tradeToggleBody}>Include SLA</Text>
+          </View>
+        </Pressable>
+      </View>
+      <Field label="What you sold (goods or services)" onChangeText={setGoodsDescription} value={goodsDescription} />
+      {agreementType === "SERVICE" ? (
+        <Field
+          label="Service level agreement"
+          onChangeText={setSlaSummary}
+          placeholder="Scope, timeline, support window"
+          value={slaSummary}
+        />
+      ) : null}
+      <View style={styles.tradeCreateFieldRow}>
+        <View style={{ flex: 1 }}>
+          <Field
+            keyboardType="phone-pad"
+            label="Credit amount (NGN)"
+            onChangeText={setCreditAmount}
+            value={creditAmount}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+        </View>
+      </View>
+      <Field
+        keyboardType="phone-pad"
+        label="Buyer phone (optional)"
+        onChangeText={setBuyerPhone}
+        value={buyerPhone}
+      />
+      <Pressable
+        accessibilityRole="button"
+        disabled={!buyerPhone.trim()}
+        onPress={() => setWhatsappOptIn(!whatsappOptIn)}
+        style={[
+          styles.tradeToggleCard,
+          whatsappOptIn && styles.tradeToggleCardActive,
+          !buyerPhone.trim() && styles.buttonDisabled,
+        ]}
+      >
+        <View>
+          <Text style={styles.tradeToggleTitle}>WhatsApp invite</Text>
+          <Text style={styles.tradeToggleBody}>Prepare a buyer notice after creation</Text>
+        </View>
+        <Text style={styles.tradeToggleState}>{whatsappOptIn ? "On" : "Off"}</Text>
+      </Pressable>
+      {formError ? (
+        <View style={styles.alertBanner}>
+          <View style={styles.alertBannerIcon}>
+            <Text style={{ color: theme.warning, fontSize: 14, fontWeight: "800" }}>!</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.alertBannerTitle, { color: theme.onWarningContainer }]}>Check the form</Text>
+            <Text style={[styles.alertBannerBody, { color: theme.onWarningContainer }]}>{formError}</Text>
+          </View>
+        </View>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        disabled={isProposing}
+        onPress={onSubmitPropose}
+        style={[styles.primaryButton, isProposing && styles.buttonDisabled]}
+      >
+        {isProposing ? (
+          <ActivityIndicator color={theme.onPrimary} />
+        ) : (
+          <Text style={styles.primaryButtonText}>Generate agreement</Text>
+        )}
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <View>
       {agreementExecuted ? (
         <View style={styles.tradeSuccessMobileCard}>
           <View style={styles.tradeSuccessMobileMark}>
             <Text style={styles.tradeSuccessMobileMarkText}>✓</Text>
           </View>
-          <Text style={styles.tradeCreateKicker}>Agreement executed</Text>
+          <Text style={styles.tradeCreateKicker}>Agreement recorded</Text>
           <Text style={styles.tradeCreateTitle}>Trade agreement generated</Text>
           <Text style={styles.tradeCreateBody}>
-            The agreement has been recorded and is awaiting buyer acceptance before activation.
+            The agreement has been recorded. Share the notice with the buyer so they can review and accept it.
           </Text>
           <View style={styles.tradeSuccessMobileGrid}>
             <View>
@@ -2780,6 +3621,24 @@ function TradeCreditScreen({
               <Text style={styles.tradeSuccessMobileValue}>Pending sync</Text>
             </View>
           </View>
+          {createdInviteUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => Linking.openURL(createdInviteUrl)}
+              style={styles.tradeSuccessMobileButton}
+            >
+              <Text style={styles.tradeSuccessMobileButtonText}>Send WhatsApp notice</Text>
+            </Pressable>
+          ) : null}
+          {createdAgreementPdfUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => Linking.openURL(createdAgreementPdfUrl)}
+              style={styles.tradeSuccessMobileButton}
+            >
+              <Text style={styles.tradeSuccessMobileButtonText}>Open agreement PDF</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             onPress={() => setAgreementExecuted(false)}
@@ -2790,31 +3649,58 @@ function TradeCreditScreen({
         </View>
       ) : null}
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.lendingFilters}
-        contentContainerStyle={styles.lendingFiltersContent}
-      >
-        {(
-          [
-            ["all", "All"],
-            ["active", "Active"],
-          ] as const
-        ).map(([key, label]) => {
-          const active = filter === key;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              key={key}
-              onPress={() => setFilter(key)}
-              style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
-            >
-              <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {/* Quick stats: receivable vs payable, per audit recommendation */}
+      <View style={[styles.lendingSummaryRow, { marginBottom: 14 }]}>
+        <View style={styles.lendingSummaryCard}>
+          <Text style={styles.lendingSummaryEyebrow}>RECEIVABLE</Text>
+          <Text style={styles.lendingSummarySub}>Money owed to you</Text>
+          <Text style={styles.lendingSummaryValue}>₦{stats.receivable.toLocaleString()}</Text>
+        </View>
+        <View style={styles.lendingSummaryCard}>
+          <Text style={styles.lendingSummaryEyebrow}>PAYABLE</Text>
+          <Text style={styles.lendingSummarySub}>Money you owe</Text>
+          <Text style={styles.lendingSummaryValue}>₦{stats.payable.toLocaleString()}</Text>
+        </View>
+      </View>
+
+      <View style={styles.tradeCreditListToolbar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tradeCreditToolbarFilters}
+          contentContainerStyle={styles.lendingFiltersContent}
+        >
+          {(
+            [
+              ["all", "All"],
+              ["active", "Active"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = filter === key;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={key}
+                onPress={() => setFilter(key)}
+                style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
+              >
+                <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setFormError(null);
+            setProposeOpen(true);
+          }}
+          style={styles.tradeCreditCreateButton}
+        >
+          <Text style={styles.tradeCreditCreateButtonIcon}>+</Text>
+          <Text style={styles.tradeCreditCreateButtonText}>Generate agreement</Text>
+        </Pressable>
+      </View>
 
       {filtered.length === 0 ? (
         <View style={styles.lendingEmpty}>
@@ -2840,7 +3726,12 @@ function TradeCreditScreen({
           const paidPct =
             total > 0 ? Math.max(0, Math.min(100, Math.round(((total - agreement.outstanding) / total) * 100))) : 0;
           return (
-            <View key={agreement.id} style={styles.lendingCard}>
+            <Pressable
+              accessibilityRole="button"
+              key={agreement.id}
+              onPress={() => setSelectedAgreementId(agreement.id)}
+              style={styles.lendingCard}
+            >
               <View style={[styles.lendingCardStripe, { backgroundColor: palette.color }]} />
               <View style={styles.lendingCardBody}>
                 <View style={styles.lendingCardHead}>
@@ -2879,87 +3770,191 @@ function TradeCreditScreen({
                 <View style={styles.lendingCardTrack}>
                   <View style={[styles.lendingCardFill, { width: `${paidPct}%`, backgroundColor: palette.color }]} />
                 </View>
+
+                {!isSupplier && agreement.status === "PROPOSED" ? (
+                  <View style={styles.lendingCardActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isProposing}
+                      onPress={() => onRespond(agreement.id, "ACCEPTED")}
+                      style={[styles.lendingActionPrimary, isProposing && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionPrimaryText}>Accept</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isProposing}
+                      onPress={() => onRespond(agreement.id, "DECLINED")}
+                      style={[styles.lendingActionGhost, isProposing && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionGhostText}>Decline</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isSupplier && agreement.status === "PROPOSED" ? (
+                  <View style={[styles.lendingCardActions, { marginTop: 12 }]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isProposing}
+                      onPress={() => onCancel(agreement.id)}
+                      style={[styles.lendingActionGhost, isProposing && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionGhostText}>Cancel proposal</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isProposing}
+                      onPress={() => onReminder(agreement.id)}
+                      style={[styles.lendingActionGhost, isProposing && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionGhostText}>Reminder</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isSupplier && agreement.status !== "PROPOSED" && agreement.status !== "COMPLETED" && agreement.status !== "CANCELLED" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isProposing}
+                    onPress={() => onReminder(agreement.id)}
+                    style={[styles.lendingActionGhost, { marginTop: 12 }, isProposing && styles.buttonDisabled]}
+                  >
+                    <Text style={styles.lendingActionGhostText}>Reminder</Text>
+                  </Pressable>
+                ) : null}
+                {!isSupplier && agreement.status === "ACTIVE" ? (
+                  <View style={{ marginTop: 12, gap: 8 }}>
+                    <Field
+                      keyboardType="phone-pad"
+                      label="Repayment amount"
+                      onChangeText={setRepaymentAmount}
+                      value={repaymentAmount}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isProposing || !repaymentAmount}
+                      onPress={() => onRepay(agreement.id)}
+                      style={[styles.lendingActionPrimary, (isProposing || !repaymentAmount) && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.lendingActionPrimaryText}>Make repayment</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isSupplier && isOverdue && agreement.status === "ACTIVE" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isProposing}
+                    onPress={() => onEvaluate(agreement.id)}
+                    style={[styles.lendingActionGhost, { marginTop: 12 }, isProposing && styles.buttonDisabled]}
+                  >
+                    <Text style={styles.lendingActionGhostText}>Evaluate overdue</Text>
+                  </Pressable>
+                ) : null}
               </View>
-            </View>
+            </Pressable>
           );
         })
       )}
 
-      {proposeOpen && (
-        <View style={[styles.card, { marginTop: 16 }]}>
-          <View style={styles.cardHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardKicker}>Issue trade credit</Text>
-              <Text style={styles.cardTitle}>New agreement</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setProposeOpen(false)}
-              style={styles.walletActionClose}
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setSelectedAgreementId(null)}
+        transparent
+        visible={Boolean(selectedAgreement)}
+      >
+        <View style={styles.tradeReviewModalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectedAgreementId(null)} />
+          {selectedAgreement ? (
+            <ScrollView
+              contentContainerStyle={styles.tradeReviewModalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              style={styles.tradeReviewModalScroll}
             >
-              <Text style={styles.walletActionCloseText}>✕</Text>
-            </Pressable>
-          </View>
-          <Field
-            keyboardType="email-address"
-            label="Buyer email"
-            onChangeText={setBuyerEmail}
-            value={buyerEmail}
-          />
-          <Field label="Goods / services description" onChangeText={setGoodsDescription} value={goodsDescription} />
-          <Field
-            keyboardType="phone-pad"
-            label="Credit amount (NGN)"
-            onChangeText={setCreditAmount}
-            value={creditAmount}
-          />
-          <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
-          <Field
-            keyboardType="phone-pad"
-            label="Buyer phone (optional)"
-            onChangeText={setBuyerPhone}
-            value={buyerPhone}
-          />
-          <Pressable
-            accessibilityRole="button"
-            disabled={!buyerPhone.trim()}
-            onPress={() => setWhatsappOptIn(!whatsappOptIn)}
-            style={[
-              styles.preferenceButton,
-              whatsappOptIn && styles.preferenceButtonActive,
-              !buyerPhone.trim() && styles.buttonDisabled,
-            ]}
-          >
-            <Text style={[styles.preferenceButtonText, whatsappOptIn && styles.preferenceButtonTextActive]}>
-              {whatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
-            </Text>
-            <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
-          </Pressable>
-          {formError ? (
-            <View style={styles.alertBanner}>
-              <View style={styles.alertBannerIcon}>
-                <Text style={{ color: theme.warning, fontSize: 14, fontWeight: "800" }}>⚠</Text>
+            <View style={styles.tradeReviewModalCard}>
+              <View style={styles.cardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.tradeCreateKicker}>Agreement review</Text>
+                  <Text style={styles.tradeCreateTitle}>{selectedAgreement.goodsDescription || "Trade credit"}</Text>
+                </View>
+                <Pressable accessibilityRole="button" onPress={() => setSelectedAgreementId(null)} style={styles.walletActionClose}>
+                  <Text style={styles.walletActionCloseText}>✕</Text>
+                </Pressable>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.alertBannerTitle, { color: theme.onWarningContainer }]}>Check the form</Text>
-                <Text style={[styles.alertBannerBody, { color: theme.onWarningContainer }]}>{formError}</Text>
+              <View style={styles.tradeReviewGrid}>
+                <View style={styles.tradeReviewCell}>
+                  <Text style={styles.tradeSuccessMobileLabel}>Amount</Text>
+                  <Text style={styles.tradeSuccessMobileValue}>₦{selectedAgreement.creditAmount.toLocaleString()}</Text>
+                </View>
+                <View style={styles.tradeReviewCell}>
+                  <Text style={styles.tradeSuccessMobileLabel}>Outstanding</Text>
+                  <Text style={styles.tradeSuccessMobileValue}>₦{selectedAgreement.outstanding.toLocaleString()}</Text>
+                </View>
+                <View style={styles.tradeReviewCell}>
+                  <Text style={styles.tradeSuccessMobileLabel}>Due date</Text>
+                  <Text style={styles.tradeSuccessMobileValue}>{new Date(selectedAgreement.dueAt).toLocaleDateString()}</Text>
+                </View>
+                <View style={styles.tradeReviewCell}>
+                  <Text style={styles.tradeSuccessMobileLabel}>Status</Text>
+                  <Text style={styles.tradeSuccessMobileValue}>{selectedAgreement.status}</Text>
+                </View>
               </View>
+              <Text style={styles.tradeCreateBody}>
+                Reference {selectedAgreement.id.slice(0, 8).toUpperCase()} ·{" "}
+                {selectedAgreement.supplierId === currentUserId ? "You are supplying this trade credit." : "You are buying on this trade credit."}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => Linking.openURL(webAppUrl(`/trade-credit/${selectedAgreement.id}/pdf`))}
+                style={[styles.lendingActionGhost, { marginBottom: 10 }]}
+              >
+                <Text style={styles.lendingActionGhostText}>Open agreement PDF</Text>
+              </Pressable>
+              {selectedAgreement.supplierId === currentUserId &&
+              selectedAgreement.status !== "COMPLETED" &&
+              selectedAgreement.status !== "CANCELLED" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={isProposing}
+                  onPress={() => {
+                    const waNumber = selectedAgreement.buyerPhone
+                      ? invoiceWhatsAppNumber(selectedAgreement.buyerPhone)
+                      : "";
+                    if (waNumber.length >= 11) {
+                      const message = `Friendly reminder: your balance of NGN ${selectedAgreement.outstanding.toLocaleString()} for ${selectedAgreement.goodsDescription} is due by ${new Date(selectedAgreement.dueAt).toLocaleDateString()}.\n\nView the agreement: ${webAppUrl(`/trade-credit/${selectedAgreement.id}/pdf`)}`;
+                      Linking.openURL(`https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`);
+                    }
+                    onReminder(selectedAgreement.id);
+                    setSelectedAgreementId(null);
+                  }}
+                  style={[styles.lendingActionPrimary, isProposing && styles.buttonDisabled]}
+                >
+                  <Text style={styles.lendingActionPrimaryText}>
+                    {selectedAgreement.buyerPhone ? "Send reminder on WhatsApp" : "Log reminder"}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
+            </ScrollView>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={isProposing}
-            onPress={onSubmitPropose}
-            style={[styles.primaryButton, isProposing && styles.buttonDisabled]}
-          >
-            {isProposing ? (
-              <ActivityIndicator color={theme.onPrimary} />
-            ) : (
-              <Text style={styles.primaryButtonText}>Propose agreement</Text>
-            )}
-          </Pressable>
         </View>
-      )}
+      </Modal>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setProposeOpen(false)}
+        transparent
+        visible={proposeOpen}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.tradeCreateModalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setProposeOpen(false)} />
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={styles.tradeCreateModalSheet}
+            contentContainerStyle={styles.tradeCreateModalContent}
+          >
+            {proposalForm}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -3275,50 +4270,53 @@ function DashboardSummaryCard({
   const activeGroups = groups.filter((group) => group.status === "ACTIVE");
   const pendingCount = notifications.unreadCount + (identityVerified ? 0 : 1);
 
+  const tierLabel = verificationTierCopy[user.verificationLevel]?.label ?? "Foundation";
+
   return (
-    <View style={styles.dashboardSummaryCard}>
-      <View style={styles.dashboardSummaryHeader}>
-        <View>
-          <Text style={styles.dashboardSummaryEyebrow}>Wallet dashboard</Text>
-          <Text style={styles.dashboardSummaryTitle}>Welcome back, {user.firstName}</Text>
-          <Text style={styles.dashboardSummaryBody}>
-            Your trust tier is {verificationTierCopy[user.verificationLevel]?.label ?? "Foundation"}. Keep groups funded and obligations clear.
-          </Text>
+    <View style={styles.dashHeroCard}>
+      <View style={styles.dashHeroTop}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.dashHeroEyebrow}>YOUR TRUST STANDING</Text>
+          <Text style={styles.dashHeroGreeting}>{tierLabel}</Text>
+          <View style={styles.dashTierRow}>
+            <View style={[styles.dashTierDot, { backgroundColor: identityVerified ? theme.success : theme.warning }]} />
+            <Text style={styles.dashTierText}>{identityVerified ? "Verified profile" : "Verification pending"}</Text>
+          </View>
         </View>
-        <View style={styles.dashboardScorePill}>
-          <Text style={styles.dashboardScoreLabel}>ATS</Text>
-          <Text style={styles.dashboardScoreValue}>{assistScore?.score.score ?? "--"}</Text>
-        </View>
-      </View>
-      <View style={styles.dashboardActionGrid}>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.dashboardActionPrimary}>
-          <Text style={styles.dashboardActionPrimaryText}>Trust</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("groups")} style={styles.dashboardAction}>
-          <Text style={styles.dashboardActionText}>Groups</Text>
-          <Text style={styles.dashboardActionValue}>{groups.length}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("account")} style={styles.dashboardAction}>
-          <Text style={styles.dashboardActionText}>Verify</Text>
-          <Text style={styles.dashboardActionValue}>{identityVerified ? "Done" : "Open"}</Text>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.dashScoreBadge}>
+          <Text style={styles.dashScoreValue}>{assistScore?.score.score ?? "--"}</Text>
+          <Text style={styles.dashScoreLabel}>Trust score</Text>
         </Pressable>
       </View>
-      <View style={styles.dashboardSplit}>
-        <View style={styles.dashboardMiniPanel}>
-          <Text style={styles.cardKicker}>My Active Groups</Text>
-          <Text style={styles.dashboardPanelValue}>{activeGroups.length}</Text>
-          <Text style={styles.emptyText}>
-            {activeGroups[0]?.name ?? "No active groups yet"}
+
+      <View style={styles.dashStatRow}>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("groups")} style={styles.dashStatTile}>
+          <Text style={styles.dashStatValue}>{activeGroups.length}</Text>
+          <Text style={styles.dashStatLabel}>Active groups</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("account")} style={styles.dashStatTile}>
+          <Text style={[styles.dashStatValue, pendingCount > 0 && { color: theme.warning }]}>{pendingCount}</Text>
+          <Text style={styles.dashStatLabel}>Pending</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.dashStatTile}>
+          <Text style={[styles.dashStatValue, { color: identityVerified ? theme.success : theme.warning }]}>
+            {identityVerified ? "✓" : "!"}
           </Text>
-        </View>
-        <View style={styles.dashboardMiniPanel}>
-          <Text style={styles.cardKicker}>Pending Obligations</Text>
-          <Text style={styles.dashboardPanelValue}>{pendingCount}</Text>
-          <Text style={styles.emptyText}>
-            {pendingCount ? "Review notifications or verification" : "All clear"}
-          </Text>
-        </View>
+          <Text style={styles.dashStatLabel}>{identityVerified ? "Verified" : "Verify"}</Text>
+        </Pressable>
       </View>
+
+      {!identityVerified ? (
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.dashVerifyNudge}>
+          <Text style={styles.dashVerifyNudgeText}>Complete verification to raise your trust score →</Text>
+        </Pressable>
+      ) : activeGroups[0] ? (
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("groups")} style={styles.dashGroupHint}>
+          <Text style={styles.dashGroupHintText} numberOfLines={1}>
+            Active: {activeGroups[0].name}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -3328,81 +4326,100 @@ function BusinessDashboardCard({
   assistScore,
   onNavigate,
   user,
-  userId
+  userId,
+  identityVerified,
+  bankLinked,
+  onLinkBank
 }: {
   agreements: TradeCreditAgreementsMineListResponse["agreements"];
   assistScore: AssistScoreResponse | null;
   onNavigate: (tab: MobileTab) => void;
   user: LoginResponse["user"];
   userId: string;
+  identityVerified: boolean;
+  bankLinked: boolean;
+  onLinkBank: () => void;
 }) {
   const score = assistScore?.score.score ?? 75;
+  const tier = score >= 75 ? 2 : 1;
+  const debtors = groupIntoDebtors(agreements, userId);
+  const overdueTotal = debtors.reduce((total, debtor) => total + debtor.overdueAmount, 0);
 
-  // Calculate real metrics from agreements
-  const metrics = agreements.reduce(
-    (acc, agreement) => {
-      const isSupplier = agreement.supplierId === userId;
-      if (isSupplier) {
-        acc.receivables += agreement.creditAmount;
-        acc.outstanding += agreement.outstanding;
-      }
-      if (agreement.status === "ACTIVE" || agreement.status === "PROPOSED") {
-        acc.active += 1;
-      }
-      // Count agreements created this month
-      const createdDate = new Date(agreement.createdAt);
-      const now = new Date();
-      if (createdDate.getMonth() === now.getMonth() && createdDate.getFullYear() === now.getFullYear()) {
-        acc.monthlyVolume += agreement.creditAmount;
-      }
-      return acc;
-    },
-    { receivables: 0, outstanding: 0, active: 0, monthlyVolume: 0 }
-  );
+  // Receivables = money currently owed on OPEN debts only (the same open
+  // agreements the Debtor Book shows). Declined/cancelled proposals never
+  // count, and completed ones stopped counting when they were settled.
+  const openReceivables = debtors.reduce((total, debtor) => total + debtor.outstanding, 0);
+  const now = new Date();
+  const monthlyVolume = agreements.reduce((total, agreement) => {
+    if (agreement.supplierId !== userId) return total;
+    if (agreement.status === "DECLINED" || agreement.status === "CANCELLED") return total;
+    const createdDate = new Date(agreement.createdAt);
+    return createdDate.getMonth() === now.getMonth() && createdDate.getFullYear() === now.getFullYear()
+      ? total + agreement.creditAmount
+      : total;
+  }, 0);
 
-  // Simple bar chart: last 5 agreement amounts (normalized for display)
-  const recentAgreements = agreements
-    .filter((a) => a.supplierId === userId)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 5)
-    .map((a) => Math.min(100, (a.creditAmount / 1000000) * 100)); // Normalize to 100px max
+  const topDebtor = debtors[0] ?? null;
+  const topDebtorShare =
+    topDebtor && openReceivables > 0 ? Math.min(100, Math.round((topDebtor.outstanding / openReceivables) * 100)) : 0;
 
   return (
     <View style={styles.businessDashboard}>
-      <View style={styles.businessAlert}>
-        <Text style={styles.businessAlertIcon}>!</Text>
-        <View style={styles.businessAlertCopy}>
-          <Text style={styles.businessAlertTitle}>Action Required: {user.firstName} Solutions</Text>
-          <Text style={styles.businessAlertBody}>Verification pending. Complete KYC to increase your trade limits.</Text>
+      {!identityVerified ? (
+        <View style={styles.businessAlert}>
+          <Text style={styles.businessAlertIcon}>!</Text>
+          <View style={styles.businessAlertCopy}>
+            <Text style={styles.businessAlertTitle}>Verification pending</Text>
+            <Text style={styles.businessAlertBody}>Complete KYC to increase your trade limits.</Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.businessAlertButton}>
+            <Text style={styles.businessAlertButtonText}>Verify</Text>
+          </Pressable>
         </View>
-        <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.businessAlertButton}>
-          <Text style={styles.businessAlertButtonText}>Verify</Text>
-        </Pressable>
-      </View>
+      ) : null}
+
+      <BankLinkCard linked={bankLinked} onLink={onLinkBank} />
 
       <View style={styles.businessMetricCard}>
-        <Text style={styles.cardKicker}>Total receivables</Text>
+        <Text style={styles.cardKicker}>Owed to you now</Text>
         <View style={styles.businessMetricRow}>
-          <Text style={styles.businessMetricValue}>₦{(metrics.receivables / 1000000).toFixed(1)}M</Text>
-          <Text style={styles.businessGain}>₦{(metrics.outstanding / 1000).toFixed(0)}k outstanding</Text>
+          <Text style={styles.businessMetricValue}>₦{openReceivables.toLocaleString()}</Text>
+          <Text style={styles.businessGain}>
+            {debtors.length} debtor{debtors.length === 1 ? "" : "s"}
+          </Text>
         </View>
-        <View style={styles.businessBars}>
-          {recentAgreements.map((height, index) => (
-            <View key={index} style={[styles.businessBar, { height }]} />
-          ))}
-        </View>
+        {topDebtor ? (
+          <View style={styles.businessDebtorSummary}>
+            <View style={styles.businessDebtorSummaryRow}>
+              <Text numberOfLines={1} style={styles.businessDebtorName}>
+                {topDebtor.name}
+              </Text>
+              <Text style={styles.businessDebtorAmount}>₦{topDebtor.outstanding.toLocaleString()}</Text>
+            </View>
+            <View style={styles.businessDebtTrack}>
+              <View style={[styles.businessDebtFill, { width: `${topDebtorShare}%` }]} />
+            </View>
+            <Text style={styles.businessDebtorHint}>
+              Largest open debtor · {topDebtorShare}% of receivables
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.businessMetricGrid}>
         <View style={styles.businessMetricSmall}>
-          <Text style={styles.cardKicker}>Active agreements</Text>
-          <Text style={styles.businessMetricValue}>{metrics.active}</Text>
-          <Text style={styles.businessChip}>{metrics.outstanding > 0 ? "Collecting" : "On track"}</Text>
+          <Text style={styles.cardKicker}>Overdue</Text>
+          <Text style={[styles.businessMetricValue, overdueTotal > 0 && { color: theme.danger }]}>
+            ₦{overdueTotal.toLocaleString()}
+          </Text>
+          <Text style={[styles.businessChip, overdueTotal > 0 && { color: theme.danger }]}>
+            {overdueTotal > 0 ? "Needs chasing" : "On track"}
+          </Text>
         </View>
         <View style={styles.businessMetricSmall}>
-          <Text style={styles.cardKicker}>Monthly credit volume</Text>
-          <Text style={styles.businessMetricValue}>₦{(metrics.monthlyVolume / 1000000).toFixed(2)}M</Text>
-          <Text style={styles.businessChip}>Tier {score >= 75 ? 2 : 1}</Text>
+          <Text style={styles.cardKicker}>Credit sales this month</Text>
+          <Text style={styles.businessMetricValue}>₦{monthlyVolume.toLocaleString()}</Text>
+          <Text style={styles.businessChip}>Level {tier}</Text>
         </View>
       </View>
 
@@ -3415,24 +4432,25 @@ function BusinessDashboardCard({
           <Text style={styles.dashboardActionText}>New Trade Agreement</Text>
         </Pressable>
       </View>
-      <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.businessSearchButton}>
-        <Text style={styles.businessSearchButtonText}>Customer Trust Search</Text>
+      <Pressable accessibilityRole="button" onPress={() => onNavigate("debtors")} style={styles.businessSearchButton}>
+        <Text style={styles.businessSearchButtonText}>Open Debtor Book</Text>
       </Pressable>
 
-      <RecentBusinessTransactions />
+      <TopDebtorsPreview debtors={debtors} onNavigate={onNavigate} />
 
       <View style={styles.growthToolkit}>
-        <Text style={styles.growthTitle}>Institutional Growth Toolset</Text>
+        <Text style={styles.growthTitle}>Your business trust level</Text>
         <Text style={styles.growthBody}>
-          Leverage transaction history to build a trust score that unlocks lower interest trade agreements and credit lines.
+          Every sale you record and every debt collected on time grows your trust score. A higher score helps you get
+          bigger supplier credit and loans.
         </Text>
         <View style={styles.growthLevelCard}>
-          <Text style={styles.cardKicker}>Your level</Text>
-          <Text style={styles.businessChip}>Tier 2</Text>
+          <Text style={styles.cardKicker}>Trust score</Text>
+          <Text style={styles.businessChip}>Level {tier}</Text>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${Math.max(10, Math.min(100, score))}%` }]} />
           </View>
-          <Text style={styles.emptyText}>{score}/100 pts to Tier 3</Text>
+          <Text style={styles.emptyText}>{score} out of 100</Text>
         </View>
       </View>
     </View>
@@ -3479,32 +4497,56 @@ function CooperativeDashboardCard({
 }
 
 
-function RecentBusinessTransactions() {
+function TopDebtorsPreview({
+  debtors,
+  onNavigate
+}: {
+  debtors: ReturnType<typeof groupIntoDebtors>;
+  onNavigate: (tab: MobileTab) => void;
+}) {
+  const top = debtors.slice(0, 3);
+  if (top.length === 0) {
+    return null;
+  }
+
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <Text style={styles.sectionTitle}>Recent Transactions</Text>
-        <Text style={styles.textButton}>View all</Text>
+        <Text style={styles.sectionTitle}>Top debtors</Text>
+        <Pressable accessibilityRole="button" onPress={() => onNavigate("debtors")}>
+          <Text style={styles.textButton}>View all</Text>
+        </Pressable>
       </View>
-      {[
-        ["Invoice #8821 to Aliko Wholesales", "NGN 245,000", "Pending"],
-        ["Invoice #8820 to Gbagada Logistics", "NGN 1,120,000", "Paid"],
-        ["Invoice #8819 to Maryam & Sons", "NGN 45,000", "Paid"]
-      ].map(([title, amount, status]) => (
-        <View key={title} style={styles.transactionRow}>
-          <View style={styles.transactionIcon}>
-            <Text style={styles.transactionIconText}>#</Text>
-          </View>
-          <View style={styles.transactionDetails}>
-            <Text style={styles.transactionTitle}>{title}</Text>
-            <Text style={styles.transactionMeta}>Sent via WhatsApp</Text>
-          </View>
-          <View style={styles.transactionAmountColumn}>
-            <Text style={styles.transactionAmountDebit}>{amount}</Text>
-            <Text style={styles.businessChip}>{status}</Text>
-          </View>
-        </View>
-      ))}
+      {top.map((debtor) => {
+        const overdue = debtor.daysOverdue > 0;
+        const initials = debtor.name
+          .split(" ")
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0].toUpperCase())
+          .join("");
+        return (
+          <Pressable
+            accessibilityRole="button"
+            key={debtor.buyerId}
+            onPress={() => onNavigate("debtors")}
+            style={styles.transactionRow}
+          >
+            <View style={styles.transactionIcon}>
+              <Text style={styles.transactionIconText}>{initials}</Text>
+            </View>
+            <View style={styles.transactionDetails}>
+              <Text style={styles.transactionTitle}>{debtor.name}</Text>
+              <Text style={[styles.transactionMeta, overdue && { color: theme.danger }]}>
+                {overdue ? `${debtor.daysOverdue}d overdue` : `Due ${debtor.nextDueAt.toLocaleDateString()}`}
+              </Text>
+            </View>
+            <View style={styles.transactionAmountColumn}>
+              <Text style={styles.transactionAmountDebit}>₦{debtor.outstanding.toLocaleString()}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -3737,57 +4779,78 @@ function OnboardingCard({
 }
 
 function GroupsCard({
+  currentUserId,
+  cycles,
   disabled,
+  governanceProposals,
   groups,
+  isInviting,
+  isPaying,
+  isProposing,
+  isStartingGroup,
   isSubmitting,
   joinAdminFeeMode,
   joinMessage,
+  lastPayment,
+  onCastVote,
   onConsent,
+  onInviteMember,
   onJoin,
+  onPay,
+  onProposeMemberExit,
+  onProposePayoutOrder,
   onRefresh,
   onRequestJoin,
   onSelect,
+  onStartGroup,
   selectedGroup,
   selectedGroupDetail,
   setJoinAdminFeeMode,
   setJoinMessage
 }: {
+  currentUserId: string;
+  cycles: PublicContributionCycle[];
   disabled: boolean;
+  governanceProposals: PublicGovernanceProposal[];
   groups: PublicGroup[];
+  isInviting: boolean;
+  isPaying: boolean;
+  isProposing: boolean;
+  isStartingGroup: boolean;
   isSubmitting: boolean;
   joinAdminFeeMode: AdminFeeMode;
   joinMessage: string;
+  lastPayment: ContributionPaymentResponse | null;
+  onCastVote: (proposalId: string, vote: "APPROVE" | "REJECT") => void;
   onConsent: () => void;
+  onInviteMember: (email: string, message: string) => void;
   onJoin: () => void;
+  onPay: (cycleId: string) => void;
+  onProposeMemberExit: (targetUserId: string, reason: string) => void;
+  onProposePayoutOrder: (proposedOrder: string[]) => void;
   onRefresh: () => void;
   onRequestJoin: () => void;
   onSelect: (group: PublicGroup) => void;
+  onStartGroup: () => void;
   selectedGroup: PublicGroup | null;
   selectedGroupDetail: GroupDetailResponse | null;
   setJoinAdminFeeMode: (value: AdminFeeMode) => void;
   setJoinMessage: (value: string) => void;
 }) {
   const pendingRequest = selectedGroupDetail?.joinRequests.find((request) => request.status === "PENDING") ?? null;
-  const [search, setSearch] = useState("");
-  const [frequencyFilter, setFrequencyFilter] = useState<"ALL" | PublicGroup["contributionFrequency"]>("ALL");
-  const [tierFilter, setTierFilter] = useState<"ALL" | PublicGroup["trustTier"]>("ALL");
-  const filteredGroups = groups.filter((group) => {
-    const matchesSearch =
-      !search.trim() ||
-      group.name.toLowerCase().includes(search.trim().toLowerCase()) ||
-      group.trustTier.toLowerCase().includes(search.trim().toLowerCase());
-    const matchesFrequency = frequencyFilter === "ALL" || group.contributionFrequency === frequencyFilter;
-    const matchesTier = tierFilter === "ALL" || group.trustTier === tierFilter;
-    return matchesSearch && matchesFrequency && matchesTier;
-  });
+  const [detailOpen, setDetailOpen] = useState(false);
+  const filteredGroups = groups;
 
   return (
-    <View style={styles.card}>
+    // Unbundled: the section header + intro sit on the page (no card chrome) and
+    // each group renders as its own standalone card, instead of faint boxes
+    // nested inside one big same-colored panel.
+    <View style={styles.groupsSection}>
       <View style={styles.cardHeader}>
         <View>
           <Text style={styles.cardKicker}>Groups</Text>
           <Text style={styles.cardTitle}>
-            {selectedGroup ? selectedGroup.name : "No group yet"}
+            {selectedGroup ? selectedGroup.name : "My groups"}
           </Text>
         </View>
         <Pressable
@@ -3800,70 +4863,9 @@ function GroupsCard({
         </Pressable>
       </View>
 
-      <View style={styles.groupSearchField}>
-        <Text style={styles.groupSearchIcon}>⌕</Text>
-        <TextInput
-          onChangeText={setSearch}
-          placeholder="Search groups by name or trust tier"
-          placeholderTextColor={theme.onSurfaceVariant}
-          style={styles.groupSearchInput}
-          value={search}
-        />
-      </View>
-
-      <Text style={styles.groupFilterLabel}>FREQUENCY</Text>
-      <ScrollView
-        contentContainerStyle={styles.groupFilterTrayContent}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.groupFilterTray}
-      >
-        {[
-          { label: "All", value: "ALL" },
-          { label: "Daily", value: "DAILY" },
-          { label: "Weekly", value: "WEEKLY" },
-          { label: "Monthly", value: "MONTHLY" }
-        ].map((filter) => {
-          const active = frequencyFilter === filter.value;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              key={filter.value}
-              onPress={() => setFrequencyFilter(filter.value as typeof frequencyFilter)}
-              style={[styles.groupSegPill, active && styles.groupSegPillActive]}
-            >
-              <Text style={[styles.groupSegPillText, active && styles.groupSegPillTextActive]}>{filter.label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      <Text style={styles.groupFilterLabel}>TRUST TIER</Text>
-      <ScrollView
-        contentContainerStyle={styles.groupFilterTrayContent}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.groupFilterTray}
-      >
-        {[
-          { label: "All Tiers", value: "ALL" },
-          { label: "Standard", value: "STANDARD" },
-          { label: "Enhanced", value: "ENHANCED" },
-          { label: "Premium", value: "PREMIUM_TRUST" }
-        ].map((filter) => {
-          const active = tierFilter === filter.value;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              key={filter.value}
-              onPress={() => setTierFilter(filter.value as typeof tierFilter)}
-              style={[styles.groupSegPill, active && styles.groupSegPillActive]}
-            >
-              <Text style={[styles.groupSegPillText, active && styles.groupSegPillTextActive]}>{filter.label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <Text style={styles.groupsIntro}>
+        You see the groups you created or were invited to. Public groups are curated by Assist.
+      </Text>
 
       {filteredGroups.length ? (
         <View style={styles.groupList}>
@@ -3871,7 +4873,10 @@ function GroupsCard({
             <Pressable
               accessibilityRole="button"
               key={group.id}
-              onPress={() => onSelect(group)}
+              onPress={() => {
+                onSelect(group);
+                setDetailOpen(true);
+              }}
               style={[
                 styles.groupMarketCard,
                 selectedGroup?.id === group.id && styles.groupButtonActive
@@ -3895,7 +4900,9 @@ function GroupsCard({
               </View>
               <View style={styles.groupMarketStat}>
                 <Text style={styles.groupMeta}>Slots Remaining</Text>
-                <Text style={styles.groupAmount}>{Math.max(0, group.memberCap - group.memberCount)} of {group.memberCap}</Text>
+                <Text style={styles.groupAmount}>
+                  {group.memberCap == null ? "Open" : `${Math.max(0, group.memberCap - group.memberCount)} of ${group.memberCap}`}
+                </Text>
               </View>
               <View style={styles.groupRequirementBadge}>
                 <Text style={styles.groupRequirementText}>{groupTrustRequirementLabel(group.trustTier)}</Text>
@@ -3905,9 +4912,30 @@ function GroupsCard({
           ))}
         </View>
       ) : (
-        <Text style={styles.emptyText}>No groups match this search and filter.</Text>
+        <Text style={styles.emptyText}>You have no groups yet. Groups you create or are invited to will appear here.</Text>
       )}
 
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setDetailOpen(false)}
+        transparent
+        visible={detailOpen && Boolean(selectedGroupDetail)}
+      >
+        <View style={styles.groupModalBackdrop}>
+          <View style={styles.groupModalCard}>
+            <View style={styles.groupModalHeader}>
+              <Text numberOfLines={1} style={styles.groupModalTitle}>
+                {selectedGroup?.name ?? "Group details"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setDetailOpen(false)}
+                style={styles.walletActionClose}
+              >
+                <Text style={styles.walletActionCloseText}>✕</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.groupModalScrollContent} showsVerticalScrollIndicator={false}>
       {selectedGroupDetail ? (
         <View style={styles.groupDetailPanel}>
           <Text style={styles.cardKicker}>Join requirements</Text>
@@ -3916,7 +4944,7 @@ function GroupsCard({
               [
                 ["Wallet", selectedGroupDetail.requirements.walletRequired],
                 ["Identity", selectedGroupDetail.requirements.identityVerificationRequired],
-                ["Consent", !selectedGroupDetail.currentUser.hasConsented],
+                ["Agreed to rules", !selectedGroupDetail.currentUser.hasConsented],
               ] as const
             ).map(([label, required]) => (
               <View key={label} style={[styles.groupReqChip, required ? styles.groupReqChipRequired : styles.groupReqChipDone]}>
@@ -3981,6 +5009,27 @@ function GroupsCard({
               </View>
             ) : null}
           </View>
+          {selectedGroupDetail.currentUser.isMember ? (
+            <GroupWorkspace
+              currentUserId={currentUserId}
+              cycles={cycles}
+              disabled={disabled}
+              group={selectedGroupDetail.group}
+              groupDetail={selectedGroupDetail}
+              isInviting={isInviting}
+              isPaying={isPaying}
+              isProposing={isProposing}
+              isStartingGroup={isStartingGroup}
+              lastPayment={lastPayment}
+              onCastVote={onCastVote}
+              onInviteMember={onInviteMember}
+              onPay={onPay}
+              onProposeMemberExit={onProposeMemberExit}
+              onProposePayoutOrder={onProposePayoutOrder}
+              onStartGroup={onStartGroup}
+              proposals={governanceProposals}
+            />
+          ) : null}
           {!selectedGroupDetail.currentUser.hasConsented ? (
             <>
               {selectedGroupDetail.group.adminFeeEnabled ? (
@@ -4006,7 +5055,7 @@ function GroupsCard({
                 onPress={onConsent}
                 style={[styles.primaryButton, disabled && styles.buttonDisabled]}
               >
-                {isSubmitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Store join consent</Text>}
+                {isSubmitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Agree to group rules</Text>}
               </Pressable>
             </>
           ) : null}
@@ -4035,6 +5084,577 @@ function GroupsCard({
           ) : null}
         </View>
       ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function governanceTypeLabel(type: GovernanceProposalType) {
+  return type === "PAYOUT_ORDER_CHANGE" ? "Payout order change" : "Member exit vote";
+}
+
+function moveItem<T>(list: T[], from: number, to: number): T[] {
+  if (to < 0 || to >= list.length) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+// Full "page" workspace shown inside the group modal for members: roster,
+// current cycle with who-has-paid, completed cycles + who collected, voting
+// (with a vote modal), and admin controls when the member is a group admin.
+function GroupWorkspace({
+  currentUserId,
+  cycles,
+  disabled,
+  group,
+  groupDetail,
+  isInviting,
+  isPaying,
+  isProposing,
+  isStartingGroup,
+  lastPayment,
+  onCastVote,
+  onInviteMember,
+  onPay,
+  onProposeMemberExit,
+  onProposePayoutOrder,
+  onStartGroup,
+  proposals
+}: {
+  currentUserId: string;
+  cycles: PublicContributionCycle[];
+  disabled: boolean;
+  group: PublicGroup;
+  groupDetail: GroupDetailResponse;
+  isInviting: boolean;
+  isPaying: boolean;
+  isProposing: boolean;
+  isStartingGroup: boolean;
+  lastPayment: ContributionPaymentResponse | null;
+  onCastVote: (proposalId: string, vote: "APPROVE" | "REJECT") => void;
+  onInviteMember: (email: string, message: string) => void;
+  onPay: (cycleId: string) => void;
+  onProposeMemberExit: (targetUserId: string, reason: string) => void;
+  onProposePayoutOrder: (proposedOrder: string[]) => void;
+  onStartGroup: () => void;
+  proposals: PublicGovernanceProposal[];
+}) {
+  const [voteProposalId, setVoteProposalId] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [invitePhone, setInvitePhone] = useState("");
+  const [inviteMessage, setInviteMessage] = useState("");
+  const [inviteShare, setInviteShare] = useState<{ email: string; phone: string } | null>(null);
+  const [voteMode, setVoteMode] = useState<"none" | "exit" | "order">("none");
+  const [exitTargetId, setExitTargetId] = useState<string | null>(null);
+  const [exitReason, setExitReason] = useState("");
+  const [payoutOrder, setPayoutOrder] = useState<PublicGroupMember[]>([]);
+  const isAdmin = groupDetail.members.some((member) => member.userId === currentUserId && member.role === "ADMIN");
+  const sortedCycles = [...cycles].sort((a, b) => a.cycleNumber - b.cycleNumber);
+  const completedCycles = sortedCycles.filter((cycle) => cycle.state === "PAID");
+  const currentCycle = sortedCycles.find((cycle) => cycle.state !== "PAID") ?? null;
+  const activeProposals = proposals.filter((proposal) => proposal.state === "OPEN");
+  const closedProposals = proposals.filter((proposal) => proposal.state !== "OPEN");
+  const voteProposal = proposals.find((proposal) => proposal.id === voteProposalId) ?? null;
+  const myVoteOnOpen = voteProposal?.votes.find((vote) => vote.userId === currentUserId) ?? null;
+  const pendingRequests = groupDetail.joinRequests.filter((request) => request.status === "PENDING");
+  const otherMembers = groupDetail.members.filter((member) => member.userId !== currentUserId);
+  const myPayment = currentCycle?.payments.find((payment) => payment.userId === currentUserId) ?? null;
+  const canPayNow =
+    Boolean(currentCycle) &&
+    myPayment?.status !== "PAID" &&
+    ["COLLECTING", "GRACE", "NEEDS_ATTENTION"].includes(currentCycle?.state ?? "");
+  const canStart = group.status === "OPEN" && groupDetail.members.length >= 2 && isAdmin;
+
+  return (
+    <View style={styles.workspaceWrap}>
+      {/* MEMBERS */}
+      <View style={styles.workspaceSection}>
+        <View style={styles.workspaceSectionHead}>
+          <Text style={styles.workspaceSectionTitle}>Members</Text>
+          <Text style={styles.workspaceSectionCount}>{groupDetail.members.length}/{group.memberCap ?? "Open"}</Text>
+        </View>
+        {groupDetail.members.map((member) => (
+          <View key={member.id} style={styles.workspaceRow}>
+            <View style={styles.workspaceAvatar}>
+              <Text style={styles.workspaceAvatarText}>{member.name.slice(0, 1).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.workspaceRowTitle}>
+                {member.name}
+                {member.userId === currentUserId ? " (You)" : ""}
+              </Text>
+              <Text style={styles.workspaceRowSub}>Joined {new Date(member.joinedAt).toLocaleDateString()}</Text>
+            </View>
+            {member.role === "ADMIN" ? (
+              <View style={styles.workspaceBadgeAdmin}>
+                <Text style={styles.workspaceBadgeAdminText}>Admin</Text>
+              </View>
+            ) : null}
+          </View>
+        ))}
+      </View>
+
+      {/* CURRENT CYCLE */}
+      <View style={styles.workspaceSection}>
+        <View style={styles.workspaceSectionHead}>
+          <Text style={styles.workspaceSectionTitle}>Current cycle</Text>
+          {currentCycle ? <Text style={styles.workspaceSectionCount}>#{currentCycle.cycleNumber}</Text> : null}
+        </View>
+        {currentCycle ? (
+          <>
+            <View style={styles.workspaceCollectBanner}>
+              <Text style={styles.workspaceCollectLabel}>NEXT TO COLLECT</Text>
+              <Text style={styles.workspaceCollectName}>{currentCycle.recipientName}</Text>
+              <Text style={styles.workspaceRowSub}>
+                Due {new Date(currentCycle.dueAt).toLocaleDateString()} · NGN {currentCycle.collectedTotal.toLocaleString()} of{" "}
+                {currentCycle.expectedTotal.toLocaleString()} collected
+              </Text>
+            </View>
+            <Text style={styles.workspaceMini}>Who has paid</Text>
+            {currentCycle.payments.map((payment) => {
+              const paid = payment.status === "PAID";
+              return (
+                <View key={payment.id} style={styles.workspaceRow}>
+                  <View style={[styles.workspaceDot, paid ? styles.workspaceDotPaid : styles.workspaceDotPending]} />
+                  <Text style={[styles.workspaceRowTitle, { flex: 1 }]}>
+                    {payment.memberName}
+                    {payment.userId === currentUserId ? " (You)" : ""}
+                  </Text>
+                  <Text style={[styles.workspacePayStatus, paid ? styles.workspacePaid : styles.workspacePending]}>
+                    {paid ? "Paid" : "Yet to pay"}
+                  </Text>
+                </View>
+              );
+            })}
+            {canPayNow ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={() => onPay(currentCycle.id)}
+                style={[styles.primaryButton, disabled && styles.buttonDisabled, { marginTop: 10 }]}
+              >
+                {isPaying ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Pay my contribution</Text>}
+              </Pressable>
+            ) : (
+              <Text style={styles.workspaceHint}>
+                {myPayment?.status === "PAID" ? "You have paid for this cycle." : "No contribution is due from you right now."}
+              </Text>
+            )}
+            {lastPayment?.cycle.id === currentCycle.id ? (
+              <Text style={styles.workspaceHint}>
+                Last payment: {lastPayment.payment.status} · NGN {lastPayment.payment.amount.toLocaleString()}
+              </Text>
+            ) : null}
+          </>
+        ) : (
+          <Text style={styles.emptyText}>
+            {group.status === "OPEN"
+              ? "No active cycle yet. An admin needs to start the group."
+              : "No active cycle right now."}
+          </Text>
+        )}
+      </View>
+
+      {/* COMPLETED CYCLES */}
+      <View style={styles.workspaceSection}>
+        <View style={styles.workspaceSectionHead}>
+          <Text style={styles.workspaceSectionTitle}>Completed cycles</Text>
+          <Text style={styles.workspaceSectionCount}>{completedCycles.length}</Text>
+        </View>
+        {completedCycles.length ? (
+          completedCycles.map((cycle) => (
+            <View key={cycle.id} style={styles.workspaceRow}>
+              <View style={styles.workspaceCycleBadge}>
+                <Text style={styles.workspaceCycleBadgeText}>{cycle.cycleNumber}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.workspaceRowTitle}>{cycle.recipientName} collected</Text>
+                <Text style={styles.workspaceRowSub}>
+                  NGN {cycle.payoutAmount.toLocaleString()}
+                  {cycle.payout?.completedAt ? ` · ${new Date(cycle.payout.completedAt).toLocaleDateString()}` : ""}
+                </Text>
+              </View>
+              <Text style={styles.workspacePaid}>✓</Text>
+            </View>
+          ))
+        ) : (
+          <Text style={styles.emptyText}>No completed cycles yet.</Text>
+        )}
+      </View>
+
+      {/* VOTING */}
+      <View style={styles.workspaceSection}>
+        <View style={styles.workspaceSectionHead}>
+          <Text style={styles.workspaceSectionTitle}>Voting</Text>
+          {activeProposals.length ? (
+            <View style={styles.workspaceLiveDot}>
+              <Text style={styles.workspaceLiveDotText}>{activeProposals.length} active</Text>
+            </View>
+          ) : null}
+        </View>
+        {activeProposals.length ? (
+          activeProposals.map((proposal) => {
+            const myVote = proposal.votes.find((vote) => vote.userId === currentUserId) ?? null;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={proposal.id}
+                onPress={() => setVoteProposalId(proposal.id)}
+                style={styles.workspaceVoteRow}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.workspaceRowTitle}>{governanceTypeLabel(proposal.type)}</Text>
+                  <Text numberOfLines={1} style={styles.workspaceRowSub}>
+                    {proposal.reason ?? proposal.targetUserName ?? "Group decision"} · closes{" "}
+                    {new Date(proposal.votingEndsAt).toLocaleDateString()}
+                  </Text>
+                  <Text style={styles.workspaceRowSub}>
+                    {proposal.tally.approve} approve · {proposal.tally.reject} reject · quorum {proposal.quorumRequired}
+                  </Text>
+                </View>
+                {myVote ? (
+                  <View style={styles.workspaceBadgeDone}>
+                    <Text style={styles.workspaceBadgeDoneText}>You: {myVote.vote === "APPROVE" ? "Approved" : "Rejected"}</Text>
+                  </View>
+                ) : (
+                  <View style={styles.workspaceBadgeVote}>
+                    <Text style={styles.workspaceBadgeVoteText}>Vote ›</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })
+        ) : (
+          <Text style={styles.emptyText}>No active votes right now.</Text>
+        )}
+        {closedProposals.length ? (
+          <>
+            <Text style={styles.workspaceMini}>Completed votes</Text>
+            {closedProposals.slice(0, 5).map((proposal) => (
+              <View key={proposal.id} style={styles.workspaceRow}>
+                <Text numberOfLines={1} style={[styles.workspaceRowTitle, { flex: 1 }]}>
+                  {governanceTypeLabel(proposal.type)}
+                </Text>
+                <Text style={proposal.state === "APPROVED" ? styles.workspacePaid : styles.workspacePending}>{proposal.state}</Text>
+              </View>
+            ))}
+          </>
+        ) : null}
+      </View>
+
+      {/* ADMIN */}
+      {isAdmin ? (
+        <View style={[styles.workspaceSection, styles.workspaceAdminSection]}>
+          <View style={styles.workspaceSectionHead}>
+            <Text style={styles.workspaceSectionTitle}>Admin controls</Text>
+            <View style={styles.workspaceBadgeAdmin}>
+              <Text style={styles.workspaceBadgeAdminText}>Admin</Text>
+            </View>
+          </View>
+          <Text style={styles.workspaceRowSub}>
+            You manage this group. Invite members, start the group to begin cycles, and start votes for group decisions.
+          </Text>
+
+          {/* Start group */}
+          {canStart ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={onStartGroup}
+              style={[styles.primaryButton, disabled && styles.buttonDisabled, { marginTop: 10 }]}
+            >
+              {isStartingGroup ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Start group</Text>}
+            </Pressable>
+          ) : group.status === "OPEN" ? (
+            <Text style={styles.workspaceHint}>Add at least 2 members before you can start the group.</Text>
+          ) : (
+            <Text style={styles.workspaceHint}>Group status: {group.status}</Text>
+          )}
+
+          {/* Invite member */}
+          {!inviteOpen ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={() => setInviteOpen(true)}
+              style={[styles.secondaryButton, disabled && styles.buttonDisabled, { marginTop: 10 }]}
+            >
+              <Text style={styles.secondaryButtonText}>Invite a member</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.workspaceAdminForm}>
+              <Text style={styles.workspaceMini}>Invite a member</Text>
+              <Field
+                autoCapitalize="none"
+                keyboardType="email-address"
+                label="Member email"
+                onChangeText={setInviteEmail}
+                placeholder="name@email.com"
+                value={inviteEmail}
+              />
+              <Field
+                keyboardType="phone-pad"
+                label="Phone for WhatsApp (optional)"
+                onChangeText={setInvitePhone}
+                placeholder="0803 000 0000"
+                value={invitePhone}
+              />
+              <Field label="Message (optional)" onChangeText={setInviteMessage} placeholder="Join our group" value={inviteMessage} />
+              <Text style={styles.workspaceHint}>Sends the in-app invite and opens WhatsApp so you can share the join link too.</Text>
+              <View style={styles.voteButtonRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled || inviteEmail.trim().length < 3}
+                  onPress={() => {
+                    onInviteMember(inviteEmail, inviteMessage);
+                    setInviteShare({ email: inviteEmail.trim(), phone: invitePhone.trim() });
+                    setInviteEmail("");
+                    setInvitePhone("");
+                    setInviteMessage("");
+                    setInviteOpen(false);
+                  }}
+                  style={[styles.primaryButton, { flex: 1 }, (disabled || inviteEmail.trim().length < 3) && styles.buttonDisabled]}
+                >
+                  {isInviting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Send invite</Text>}
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setInviteOpen(false)} style={[styles.secondaryButton, { flex: 1 }]}>
+                  <Text style={styles.secondaryButtonText}>Cancel</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {/* Start a vote */}
+          <Text style={[styles.workspaceMini, { marginTop: 12 }]}>Start a vote</Text>
+          {otherMembers.length ? (
+            <>
+              <View style={styles.voteButtonRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setVoteMode(voteMode === "order" ? "none" : "order");
+                    setPayoutOrder(groupDetail.members);
+                  }}
+                  style={[styles.workspaceChoice, voteMode === "order" && styles.workspaceChoiceActive]}
+                >
+                  <Text style={[styles.workspaceChoiceText, voteMode === "order" && styles.workspaceChoiceTextActive]}>Change payout order</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setVoteMode(voteMode === "exit" ? "none" : "exit")}
+                  style={[styles.workspaceChoice, voteMode === "exit" && styles.workspaceChoiceActive]}
+                >
+                  <Text style={[styles.workspaceChoiceText, voteMode === "exit" && styles.workspaceChoiceTextActive]}>Remove a member</Text>
+                </Pressable>
+              </View>
+
+              {voteMode === "exit" ? (
+                <View style={styles.workspaceAdminForm}>
+                  <Text style={styles.workspaceRowSub}>Choose the member and give a reason. Members vote to approve or reject.</Text>
+                  {otherMembers.map((member) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={member.id}
+                      onPress={() => setExitTargetId(member.userId)}
+                      style={[styles.workspaceMemberPick, exitTargetId === member.userId && styles.workspaceMemberPickActive]}
+                    >
+                      <Text style={[styles.workspaceRowTitle, exitTargetId === member.userId && { color: theme.onPrimary }]}>{member.name}</Text>
+                    </Pressable>
+                  ))}
+                  <Field label="Reason (min 5 characters)" onChangeText={setExitReason} placeholder="Why remove this member?" value={exitReason} />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={disabled || !exitTargetId || exitReason.trim().length < 5}
+                    onPress={() => {
+                      if (exitTargetId) {
+                        onProposeMemberExit(exitTargetId, exitReason);
+                        setExitTargetId(null);
+                        setExitReason("");
+                        setVoteMode("none");
+                      }
+                    }}
+                    style={[styles.primaryButton, (disabled || !exitTargetId || exitReason.trim().length < 5) && styles.buttonDisabled]}
+                  >
+                    {isProposing ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Start removal vote</Text>}
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {voteMode === "order" ? (
+                <View style={styles.workspaceAdminForm}>
+                  <Text style={styles.workspaceRowSub}>Set the order members collect their payout, then start the vote.</Text>
+                  {payoutOrder.map((member, index) => (
+                    <View key={member.id} style={styles.workspaceOrderRow}>
+                      <Text style={styles.workspaceOrderNum}>{index + 1}</Text>
+                      <Text style={[styles.workspaceRowTitle, { flex: 1 }]}>
+                        {member.name}
+                        {member.userId === currentUserId ? " (You)" : ""}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={index === 0}
+                        onPress={() => setPayoutOrder(moveItem(payoutOrder, index, index - 1))}
+                        style={[styles.workspaceOrderBtn, index === 0 && styles.buttonDisabled]}
+                      >
+                        <Text style={styles.workspaceOrderBtnText}>▲</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={index === payoutOrder.length - 1}
+                        onPress={() => setPayoutOrder(moveItem(payoutOrder, index, index + 1))}
+                        style={[styles.workspaceOrderBtn, index === payoutOrder.length - 1 && styles.buttonDisabled]}
+                      >
+                        <Text style={styles.workspaceOrderBtnText}>▼</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={disabled}
+                    onPress={() => {
+                      onProposePayoutOrder(payoutOrder.map((member) => member.userId));
+                      setVoteMode("none");
+                    }}
+                    style={[styles.primaryButton, disabled && styles.buttonDisabled]}
+                  >
+                    {isProposing ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>Start payout-order vote</Text>}
+                  </Pressable>
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <Text style={styles.workspaceHint}>Invite more members first — votes need at least one other member.</Text>
+          )}
+
+          {/* Join requests */}
+          {pendingRequests.length ? (
+            <>
+              <Text style={styles.workspaceMini}>Pending join requests</Text>
+              {pendingRequests.map((request) => (
+                <View key={request.id} style={styles.workspaceRow}>
+                  <Text style={[styles.workspaceRowTitle, { flex: 1 }]}>{request.userName}</Text>
+                  <Text style={styles.workspaceRowSub}>{new Date(request.createdAt).toLocaleDateString()}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* WHATSAPP INVITE MODAL */}
+      <Modal animationType="fade" onRequestClose={() => setInviteShare(null)} transparent visible={Boolean(inviteShare)}>
+        <View style={styles.groupModalBackdrop}>
+          <View style={styles.voteModalCard}>
+            {inviteShare
+              ? (() => {
+                  const inviteLink = webAppUrl("/groups");
+                  const inviteText = `You're invited to join "${group.name}" on Assist — a group savings (esusu) circle. Contribution: NGN ${group.contributionAmount.toLocaleString()} ${frequencySuffix(
+                    group.contributionFrequency
+                  )}. Join here: ${inviteLink}`;
+                  const waNumber = inviteShare.phone ? invoiceWhatsAppNumber(inviteShare.phone) : "";
+                  const waUrl =
+                    waNumber.length >= 11
+                      ? `https://wa.me/${waNumber}?text=${encodeURIComponent(inviteText)}`
+                      : `https://wa.me/?text=${encodeURIComponent(inviteText)}`;
+                  return (
+                    <>
+                      <Text style={styles.voteModalTitle}>Invite sent ✓</Text>
+                      <Text style={styles.workspaceRowSub}>
+                        The in-app invite was sent to {inviteShare.email}. Share the WhatsApp invite so they can join faster.
+                      </Text>
+                      <View style={styles.inviteLinkBox}>
+                        <Text style={styles.inviteLinkText}>{inviteText}</Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          Linking.openURL(waUrl);
+                          setInviteShare(null);
+                        }}
+                        style={styles.inviteWaButton}
+                      >
+                        <Text style={styles.inviteWaButtonText}>Share on WhatsApp</Text>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" onPress={() => setInviteShare(null)} style={styles.secondaryButton}>
+                        <Text style={styles.secondaryButtonText}>Done</Text>
+                      </Pressable>
+                    </>
+                  );
+                })()
+              : null}
+          </View>
+        </View>
+      </Modal>
+
+      {/* VOTE MODAL */}
+      <Modal animationType="fade" onRequestClose={() => setVoteProposalId(null)} transparent visible={Boolean(voteProposal)}>
+        <View style={styles.groupModalBackdrop}>
+          <View style={styles.voteModalCard}>
+            {voteProposal ? (
+              <>
+                <Text style={styles.voteModalTitle}>{governanceTypeLabel(voteProposal.type)}</Text>
+                <Text style={styles.workspaceRowSub}>
+                  {voteProposal.reason ?? voteProposal.targetUserName ?? "Group decision"}
+                </Text>
+                <View style={styles.voteTallyRow}>
+                  <View style={styles.voteTallyCell}>
+                    <Text style={styles.voteTallyNum}>{voteProposal.tally.approve}</Text>
+                    <Text style={styles.workspaceRowSub}>Approve</Text>
+                  </View>
+                  <View style={styles.voteTallyCell}>
+                    <Text style={styles.voteTallyNum}>{voteProposal.tally.reject}</Text>
+                    <Text style={styles.workspaceRowSub}>Reject</Text>
+                  </View>
+                  <View style={styles.voteTallyCell}>
+                    <Text style={styles.voteTallyNum}>{voteProposal.quorumRequired}</Text>
+                    <Text style={styles.workspaceRowSub}>Quorum</Text>
+                  </View>
+                </View>
+                <Text style={styles.workspaceRowSub}>Voting closes {new Date(voteProposal.votingEndsAt).toLocaleString()}</Text>
+                {myVoteOnOpen ? (
+                  <Text style={styles.workspaceHint}>You voted {myVoteOnOpen.vote === "APPROVE" ? "Approve" : "Reject"}.</Text>
+                ) : (
+                  <View style={styles.voteButtonRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={disabled}
+                      onPress={() => {
+                        onCastVote(voteProposal.id, "APPROVE");
+                        setVoteProposalId(null);
+                      }}
+                      style={[styles.voteApprove, disabled && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.voteApproveText}>Approve</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={disabled}
+                      onPress={() => {
+                        onCastVote(voteProposal.id, "REJECT");
+                        setVoteProposalId(null);
+                      }}
+                      style={[styles.voteReject, disabled && styles.buttonDisabled]}
+                    >
+                      <Text style={styles.voteRejectText}>Reject</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <Pressable accessibilityRole="button" onPress={() => setVoteProposalId(null)} style={styles.secondaryButton}>
+                  <Text style={styles.secondaryButtonText}>Close</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -4042,6 +5662,7 @@ function GroupsCard({
 function P2PLoansCard({
   agreements,
   borrowerEmail,
+  borrowerName,
   borrowerPhone,
   borrowerWhatsappOptIn,
   currentUserId,
@@ -4058,6 +5679,7 @@ function P2PLoansCard({
   purpose,
   repaymentAmount,
   setBorrowerEmail,
+  setBorrowerName,
   setBorrowerPhone,
   setBorrowerWhatsappOptIn,
   setDueAt,
@@ -4068,6 +5690,7 @@ function P2PLoansCard({
 }: {
   agreements: P2PAgreementsMineListResponse["agreements"];
   borrowerEmail: string;
+  borrowerName: string;
   borrowerPhone: string;
   borrowerWhatsappOptIn: boolean;
   currentUserId: string;
@@ -4077,13 +5700,14 @@ function P2PLoansCard({
   isSubmitting: boolean;
   onCancel: (agreementId: string) => void;
   onEvaluate: (agreementId: string) => void;
-  onPropose: () => void;
+  onPropose: () => Promise<PublicP2PAgreement | undefined>;
   onRepay: (agreementId: string) => void;
   onRespond: (agreementId: string, status: "ACCEPTED" | "DECLINED") => void;
   principalAmount: string;
   purpose: string;
   repaymentAmount: string;
   setBorrowerEmail: (value: string) => void;
+  setBorrowerName: (value: string) => void;
   setBorrowerPhone: (value: string) => void;
   setBorrowerWhatsappOptIn: (value: boolean) => void;
   setDueAt: (value: string) => void;
@@ -4092,9 +5716,34 @@ function P2PLoansCard({
   setPurpose: (value: string) => void;
   setRepaymentAmount: (value: string) => void;
 }) {
-  type LendingFilter = "all" | "active" | "lending" | "borrowing" | "completed";
+  type LendingFilter = "all" | "active";
   const [filter, setFilter] = useState<LendingFilter>("all");
   const [proposeOpen, setProposeOpen] = useState(false);
+  const [createdAgreement, setCreatedAgreement] = useState<PublicP2PAgreement | null>(null);
+  const [agreementExecuted, setAgreementExecuted] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailAgreement = detailId ? agreements.find((a) => a.id === detailId) ?? null : null;
+
+  // Wraps the parent propose handler so a successful create shows the same
+  // success flow (PDF + WhatsApp) as trade credit.
+  async function onSubmitPropose() {
+    const created = await onPropose();
+    if (created) {
+      setCreatedAgreement(created);
+      setAgreementExecuted(true);
+      setProposeOpen(false);
+    }
+  }
+
+  const createdWaNumber = createdAgreement?.borrowerPhone ? invoiceWhatsAppNumber(createdAgreement.borrowerPhone) : "";
+  const createdInviteUrl =
+    createdAgreement && createdWaNumber.length >= 11
+      ? `https://wa.me/${createdWaNumber}?text=${encodeURIComponent(
+          `A personal lending agreement has been prepared for NGN ${createdAgreement.principalAmount.toLocaleString()}${
+            createdAgreement.interestAmount ? ` plus NGN ${createdAgreement.interestAmount.toLocaleString()} interest` : ""
+          }, repayable by ${new Date(createdAgreement.dueAt).toLocaleDateString()}.\n\nOpen the PDF: ${webAppUrl(`/agreements/${createdAgreement.id}/pdf`)}\nReview and accept here: ${webAppUrl(`/agreements/${createdAgreement.id}`)}`
+        )}`
+      : "";
 
   const stats = agreements.reduce(
     (acc, a) => {
@@ -4109,12 +5758,7 @@ function P2PLoansCard({
   );
 
   const filtered = agreements.filter((a) => {
-    const isLender = a.lenderId === currentUserId;
-    if (filter === "all") return true;
     if (filter === "active") return a.status === "ACTIVE" || a.status === "PROPOSED";
-    if (filter === "lending") return isLender;
-    if (filter === "borrowing") return !isLender;
-    if (filter === "completed") return a.status === "COMPLETED";
     return true;
   });
 
@@ -4128,24 +5772,53 @@ function P2PLoansCard({
 
   return (
     <View>
-      {/* Summary strip */}
-      <View style={styles.lendingSummaryStrip}>
-        <View style={[styles.lendingSummaryCard, styles.lendingSummaryFeature]}>
-          <Text style={styles.lendingSummaryEyebrowLight}>OUTSTANDING</Text>
-          <Text style={styles.lendingSummaryValueLight}>₦{stats.outstanding.toLocaleString()}</Text>
-          <Text style={styles.lendingSummaryFootLight}>
-            {stats.active} active agreement{stats.active === 1 ? "" : "s"}
+      {agreementExecuted && createdAgreement ? (
+        <View style={styles.tradeSuccessMobileCard}>
+          <View style={styles.tradeSuccessMobileMark}>
+            <Text style={styles.tradeSuccessMobileMarkText}>✓</Text>
+          </View>
+          <Text style={styles.tradeCreateKicker}>Agreement recorded</Text>
+          <Text style={styles.tradeCreateTitle}>Your lending agreement is ready</Text>
+          <Text style={styles.tradeCreateBody}>
+            The agreement has been recorded. Share the notice with the borrower so they can review and accept it.
           </Text>
+          {createdInviteUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => Linking.openURL(createdInviteUrl)}
+              style={styles.tradeSuccessMobileButton}
+            >
+              <Text style={styles.tradeSuccessMobileButtonText}>Send WhatsApp notice</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => Linking.openURL(webAppUrl(`/agreements/${createdAgreement.id}/pdf`))}
+            style={styles.tradeSuccessMobileButton}
+          >
+            <Text style={styles.tradeSuccessMobileButtonText}>Open agreement PDF</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setAgreementExecuted(false)}
+            style={styles.tradeSuccessMobileButton}
+          >
+            <Text style={styles.tradeSuccessMobileButtonText}>Return to lending</Text>
+          </Pressable>
         </View>
-        <View style={styles.lendingSummaryRow}>
-          <View style={styles.lendingSummaryCard}>
-            <Text style={styles.lendingSummaryEyebrow}>YOU'VE LENT</Text>
-            <Text style={styles.lendingSummaryValue}>₦{stats.lent.toLocaleString()}</Text>
-          </View>
-          <View style={styles.lendingSummaryCard}>
-            <Text style={styles.lendingSummaryEyebrow}>BORROWED</Text>
-            <Text style={styles.lendingSummaryValue}>₦{stats.borrowed.toLocaleString()}</Text>
-          </View>
+      ) : null}
+
+      {/* Quick stats: two compact badges instead of a summary-card stack */}
+      <View style={[styles.lendingSummaryRow, { marginBottom: 14 }]}>
+        <View style={styles.lendingSummaryCard}>
+          <Text style={styles.lendingSummaryEyebrow}>OUTSTANDING</Text>
+          <Text style={styles.lendingSummaryValue}>₦{stats.outstanding.toLocaleString()}</Text>
+        </View>
+        <View style={styles.lendingSummaryCard}>
+          <Text style={styles.lendingSummaryEyebrow}>ACTIVE</Text>
+          <Text style={styles.lendingSummaryValue}>
+            {stats.active} agreement{stats.active === 1 ? "" : "s"}
+          </Text>
         </View>
       </View>
 
@@ -4160,9 +5833,6 @@ function P2PLoansCard({
           [
             ["all", "All"],
             ["active", "Active"],
-            ["lending", "Lending"],
-            ["borrowing", "Borrowing"],
-            ["completed", "Completed"],
           ] as const
         ).map(([key, label]) => {
           const active = filter === key;
@@ -4204,7 +5874,12 @@ function P2PLoansCard({
           const paidPct =
             total > 0 ? Math.max(0, Math.min(100, Math.round(((total - agreement.outstanding) / total) * 100))) : 0;
           return (
-            <View key={agreement.id} style={styles.lendingCard}>
+            <Pressable
+              accessibilityRole="button"
+              key={agreement.id}
+              onPress={() => setDetailId(agreement.id)}
+              style={styles.lendingCard}
+            >
               <View style={[styles.lendingCardStripe, { backgroundColor: palette.color }]} />
               <View style={styles.lendingCardBody}>
                 <View style={styles.lendingCardHead}>
@@ -4241,66 +5916,159 @@ function P2PLoansCard({
                 <View style={styles.lendingCardTrack}>
                   <View style={[styles.lendingCardFill, { width: `${paidPct}%`, backgroundColor: palette.color }]} />
                 </View>
-
-                {!isLender && agreement.status === "PROPOSED" ? (
-                  <View style={styles.lendingCardActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => onRespond(agreement.id, "ACCEPTED")}
-                      style={styles.lendingActionPrimary}
-                    >
-                      <Text style={styles.lendingActionPrimaryText}>Accept</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => onRespond(agreement.id, "DECLINED")}
-                      style={styles.lendingActionGhost}
-                    >
-                      <Text style={styles.lendingActionGhostText}>Decline</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {isLender && agreement.status === "PROPOSED" ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => onCancel(agreement.id)}
-                    style={[styles.lendingActionGhost, { marginTop: 12 }]}
-                  >
-                    <Text style={styles.lendingActionGhostText}>Cancel</Text>
-                  </Pressable>
-                ) : null}
-                {!isLender && agreement.status === "ACTIVE" ? (
-                  <View style={{ marginTop: 12, gap: 8 }}>
-                    <Field
-                      keyboardType="phone-pad"
-                      label="Repayment amount"
-                      onChangeText={setRepaymentAmount}
-                      value={repaymentAmount}
-                    />
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={disabled}
-                      onPress={() => onRepay(agreement.id)}
-                      style={[styles.lendingActionPrimary, disabled && styles.buttonDisabled]}
-                    >
-                      <Text style={styles.lendingActionPrimaryText}>Make repayment</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {isOverdue && agreement.status === "ACTIVE" ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => onEvaluate(agreement.id)}
-                    style={[styles.lendingActionGhost, { marginTop: 12 }]}
-                  >
-                    <Text style={styles.lendingActionGhostText}>Evaluate overdue</Text>
-                  </Pressable>
-                ) : null}
+                <Text style={styles.lendingCardTapHint}>Tap to view details &amp; manage ›</Text>
               </View>
-            </View>
+            </Pressable>
           );
         })
       )}
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setDetailId(null)}
+        transparent
+        visible={Boolean(detailAgreement)}
+      >
+        <View style={styles.groupModalBackdrop}>
+          <View style={styles.groupModalCard}>
+            {detailAgreement
+              ? (() => {
+                  const isLender = detailAgreement.lenderId === currentUserId;
+                  const palette = statusPalette(detailAgreement.status);
+                  const dueDate = new Date(detailAgreement.dueAt);
+                  const isOverdue =
+                    (detailAgreement.status === "ACTIVE" || detailAgreement.status === "PROPOSED") &&
+                    dueDate < new Date();
+                  const total = detailAgreement.principalAmount + (detailAgreement.interestAmount ?? 0);
+                  return (
+                    <>
+                      <View style={styles.groupModalHeader}>
+                        <Text numberOfLines={1} style={styles.groupModalTitle}>
+                          {isLender ? "Money you lent" : "Money you borrowed"}
+                        </Text>
+                        <Pressable accessibilityRole="button" onPress={() => setDetailId(null)} style={styles.walletActionClose}>
+                          <Text style={styles.walletActionCloseText}>✕</Text>
+                        </Pressable>
+                      </View>
+                      <ScrollView contentContainerStyle={styles.groupModalScrollContent} showsVerticalScrollIndicator={false}>
+                        <Text style={[styles.lendingCardStatus, { color: isOverdue ? theme.danger : palette.color, marginBottom: 10 }]}>
+                          {isOverdue ? "OVERDUE" : palette.label.toUpperCase()}
+                        </Text>
+                        <View style={styles.lendingCardMeta}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>MONEY LENT</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.principalAmount.toLocaleString()}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>EXTRA CHARGE</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{(detailAgreement.interestAmount ?? 0).toLocaleString()}</Text>
+                          </View>
+                        </View>
+                        <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>TOTAL TO REPAY</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{total.toLocaleString()}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>STILL OWING</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.outstanding.toLocaleString()}</Text>
+                          </View>
+                        </View>
+                        <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>DUE BY</Text>
+                            <Text style={styles.lendingCardMetaValue}>{dueDate.toLocaleDateString()}</Text>
+                          </View>
+                          {detailAgreement.purpose ? (
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.lendingCardMetaLabel}>WHAT FOR</Text>
+                              <Text style={styles.lendingCardMetaValue}>{detailAgreement.purpose}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => Linking.openURL(webAppUrl(`/agreements/${detailAgreement.id}/pdf`))}
+                          style={styles.lendingPdfLink}
+                        >
+                          <Text style={styles.lendingPdfLinkText}>View full agreement (PDF) ›</Text>
+                        </Pressable>
+
+                        {!isLender && detailAgreement.status === "PROPOSED" ? (
+                          <View style={styles.lendingCardActions}>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => {
+                                onRespond(detailAgreement.id, "ACCEPTED");
+                                setDetailId(null);
+                              }}
+                              style={styles.lendingActionPrimary}
+                            >
+                              <Text style={styles.lendingActionPrimaryText}>Accept</Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => {
+                                onRespond(detailAgreement.id, "DECLINED");
+                                setDetailId(null);
+                              }}
+                              style={styles.lendingActionGhost}
+                            >
+                              <Text style={styles.lendingActionGhostText}>Decline</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                        {isLender && detailAgreement.status === "PROPOSED" ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => {
+                              onCancel(detailAgreement.id);
+                              setDetailId(null);
+                            }}
+                            style={[styles.lendingActionGhost, { marginTop: 12 }]}
+                          >
+                            <Text style={styles.lendingActionGhostText}>Cancel this agreement</Text>
+                          </Pressable>
+                        ) : null}
+                        {!isLender && detailAgreement.status === "ACTIVE" ? (
+                          <View style={{ marginTop: 12, gap: 8 }}>
+                            <Field
+                              keyboardType="phone-pad"
+                              label="How much are you repaying?"
+                              onChangeText={setRepaymentAmount}
+                              value={repaymentAmount}
+                            />
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={disabled}
+                              onPress={() => onRepay(detailAgreement.id)}
+                              style={[styles.lendingActionPrimary, disabled && styles.buttonDisabled]}
+                            >
+                              <Text style={styles.lendingActionPrimaryText}>Make repayment</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                        {isOverdue && detailAgreement.status === "ACTIVE" ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => {
+                              onEvaluate(detailAgreement.id);
+                              setDetailId(null);
+                            }}
+                            style={[styles.lendingActionGhost, { marginTop: 12 }]}
+                          >
+                            <Text style={styles.lendingActionGhostText}>Mark as overdue</Text>
+                          </Pressable>
+                        ) : null}
+                      </ScrollView>
+                    </>
+                  );
+                })()
+              : null}
+          </View>
+        </View>
+      </Modal>
 
       {/* Propose CTA / form */}
       {!proposeOpen ? (
@@ -4322,7 +6090,8 @@ function P2PLoansCard({
               <Text style={styles.walletActionCloseText}>✕</Text>
             </Pressable>
           </View>
-          <Field keyboardType="email-address" label="Borrower email" onChangeText={setBorrowerEmail} value={borrowerEmail} />
+          <Field keyboardType="email-address" label="Borrower email (optional)" onChangeText={setBorrowerEmail} value={borrowerEmail} />
+          <Field label="Borrower name (for phone invite)" onChangeText={setBorrowerName} value={borrowerName} />
           <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
           <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
           <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
@@ -4351,7 +6120,7 @@ function P2PLoansCard({
           <Pressable
             accessibilityRole="button"
             disabled={disabled}
-            onPress={onPropose}
+            onPress={onSubmitPropose}
             style={[styles.primaryButton, disabled && styles.buttonDisabled]}
           >
             {isSubmitting ? (
@@ -4714,6 +6483,7 @@ function CreateGroupCard({
   adminFeeAmount,
   adminFeeEnabled,
   contributionAmount,
+  contributionFrequency,
   disabled,
   groupName,
   isSubmitting,
@@ -4722,12 +6492,14 @@ function CreateGroupCard({
   setAdminFeeAmount,
   setAdminFeeEnabled,
   setContributionAmount,
+  setContributionFrequency,
   setGroupName,
   setMemberCap
 }: {
   adminFeeAmount: string;
   adminFeeEnabled: boolean;
   contributionAmount: string;
+  contributionFrequency: ContributionFrequency;
   disabled: boolean;
   groupName: string;
   isSubmitting: boolean;
@@ -4736,6 +6508,7 @@ function CreateGroupCard({
   setAdminFeeAmount: (value: string) => void;
   setAdminFeeEnabled: (value: boolean) => void;
   setContributionAmount: (value: string) => void;
+  setContributionFrequency: (value: ContributionFrequency) => void;
   setGroupName: (value: string) => void;
   setMemberCap: (value: string) => void;
 }) {
@@ -4751,26 +6524,46 @@ function CreateGroupCard({
       <Field label="Group name" onChangeText={setGroupName} value={groupName} />
       <View style={styles.formGrid}>
         <Field keyboardType="phone-pad" label="Contribution" onChangeText={setContributionAmount} value={contributionAmount} />
-        <Field keyboardType="phone-pad" label="Members" onChangeText={setMemberCap} value={memberCap} />
+        <Field keyboardType="phone-pad" label="Members (optional)" onChangeText={setMemberCap} value={memberCap} />
       </View>
+      <Text style={styles.groupMeta}>
+        Leave members empty if you're not sure yet — keep inviting until the group is started. Once contributions begin,
+        membership locks until the cycle completes.
+      </Text>
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={() => setAdminFeeEnabled(!adminFeeEnabled)}
-        style={[styles.preferenceButton, adminFeeEnabled && styles.preferenceButtonActive, disabled && styles.buttonDisabled]}
-      >
-        <Text style={[styles.preferenceButtonText, adminFeeEnabled && styles.preferenceButtonTextActive]}>
-          {adminFeeEnabled ? "Admin fee enabled" : "No Admin Fee"}
-        </Text>
-        <Text style={styles.groupMeta}>Applies once per full round</Text>
-      </Pressable>
+      <View style={styles.toggleRow}>
+        <View style={styles.toggleRowCopy}>
+          <Text style={styles.toggleRowLabel}>Charge an admin fee</Text>
+          <Text style={styles.groupMeta}>Applies once per full round</Text>
+        </View>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: adminFeeEnabled, disabled }}
+          disabled={disabled}
+          onPress={() => setAdminFeeEnabled(!adminFeeEnabled)}
+          style={[styles.switchTrack, adminFeeEnabled && styles.switchTrackOn, disabled && styles.buttonDisabled]}
+        >
+          <View style={styles.switchKnob} />
+        </Pressable>
+      </View>
 
       {adminFeeEnabled ? (
         <Field keyboardType="phone-pad" label="Admin fee" onChangeText={setAdminFeeAmount} value={adminFeeAmount} />
       ) : null}
 
-      <StatusRow label="Frequency" value="Monthly" />
+      <View style={styles.field}>
+        <Text style={styles.label}>Frequency</Text>
+        <View style={styles.segmentedControl}>
+          {(["DAILY", "WEEKLY", "MONTHLY"] as const).map((option) => (
+            <AuthModeButton
+              active={contributionFrequency === option}
+              key={option}
+              label={option.charAt(0) + option.slice(1).toLowerCase()}
+              onPress={() => setContributionFrequency(option)}
+            />
+          ))}
+        </View>
+      </View>
       <StatusRow label="Payout" value="Rotational" />
       <StatusRow label="Your role" value="Group admin and member" />
 
@@ -4828,7 +6621,7 @@ function AdminWorkspaceCard({
         <>
           <StatusRow label="Role" value={isGroupAdmin ? "Group admin" : role} />
           <StatusRow label="Status" value={groupDetail.group.status} pill />
-          <StatusRow label="Members" value={`${groupDetail.members.length}/${groupDetail.group.memberCap}`} />
+          <StatusRow label="Members" value={`${groupDetail.members.length}/${groupDetail.group.memberCap ?? "Open"}`} />
           <StatusRow label="Cycle next" value={groupDetail.cycleSummary.nextAction} />
           <StatusRow
             label="Admin fee"
@@ -5718,6 +7511,7 @@ async function register(body: {
   password: string;
   phone: string;
   role: AccountRole;
+  businessName?: string;
 }) {
   return apiRequest<RegisterResponse>("/auth/register", {
     method: "POST",
@@ -5740,7 +7534,7 @@ async function verifyPhone(phone: string, otp: string) {
 }
 
 async function requestPasswordReset(email: string) {
-  return apiRequest<{ nextStep: string; message: string }>("/auth/forgot-password", {
+  return apiRequest<{ nextStep: string; message: string; devCode?: string }>("/auth/forgot-password", {
     method: "POST",
     body: JSON.stringify({ email })
   });
@@ -5832,10 +7626,10 @@ async function createGroup(
     adminFeeEnabled: boolean;
     collectionMethod: "WALLET";
     contributionAmount: number;
-    contributionFrequency: "MONTHLY";
+    contributionFrequency: ContributionFrequency;
     description: string;
     enforcementMode: "STANDARD";
-    memberCap: number;
+    memberCap?: number;
     name: string;
     payoutMethod: "ROTATIONAL";
     trustTier: "STANDARD";
@@ -5925,10 +7719,12 @@ async function castCooperativeProposalVote(accessToken: string, proposalId: stri
 async function proposeP2PAgreement(
   accessToken: string,
   body: {
-    borrowerEmail: string;
+    borrowerEmail?: string;
+    borrowerName?: string;
     principalAmount: number;
     interestAmount?: number;
     purpose?: string;
+    governingLawCountry?: string;
     dueAt: string;
     borrowerPhone?: string;
     borrowerWhatsappOptIn?: boolean;
@@ -5949,9 +7745,85 @@ async function listMyTradeCreditAgreements(accessToken: string) {
   return apiRequest<TradeCreditAgreementsMineListResponse>("/trade-credit/mine", { accessToken });
 }
 
+async function logTradeCreditReminder(accessToken: string, agreementId: string) {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/reminder`, {
+    accessToken,
+    method: "POST"
+  });
+}
+
+async function listCustomers(accessToken: string) {
+  return apiRequest<CustomersListResponse>("/customers", { accessToken });
+}
+
+async function listBusinessCatalog(accessToken: string) {
+  return apiRequest<BusinessCatalogListResponse>("/business-catalog", { accessToken });
+}
+
+type RecordDocumentPayload = {
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  items?: Array<{ description: string; quantity?: string; unitCost?: string }>;
+  totalSold: number;
+  amountPaid?: number;
+  channel?: "PDF" | "WHATSAPP";
+  fromScan?: boolean;
+};
+
+async function recordDocument(accessToken: string, payload: RecordDocumentPayload) {
+  return apiRequest<RecordDocumentResponse>("/documents", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+async function listDocuments(accessToken: string) {
+  return apiRequest<DocumentsListResponse>("/documents", { accessToken });
+}
+
+async function getBusinessProfile(accessToken: string) {
+  return apiRequest<BusinessProfileResponse>("/business-profile/me", { accessToken });
+}
+
+async function updateBusinessProfile(
+  accessToken: string,
+  input: { businessName?: string; cacNumber?: string; address?: string }
+) {
+  return apiRequest<BusinessProfileResponse>("/business-profile/me", {
+    accessToken,
+    method: "PUT",
+    body: JSON.stringify(input)
+  });
+}
+
+async function saveCustomer(
+  accessToken: string,
+  customer: { name: string; phone: string; email?: string; address?: string; source?: "MANUAL" | "INVOICE" | "INVOICE_SCAN" }
+) {
+  return apiRequest<SaveCustomerResponse>("/customers", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(customer)
+  });
+}
+
+async function recordTradeCreditRepayment(accessToken: string, agreementId: string, amount: number) {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/record-repayment`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ amount, idempotencyKey: `mobile-tc-record-${agreementId}-${Date.now()}` })
+  });
+}
+
 type ProposeTradeCreditPayload = {
-  buyerEmail: string;
+  buyerEmail?: string;
+  buyerName?: string;
   goodsDescription: string;
+  agreementType?: "GOODS" | "SERVICE";
+  slaSummary?: string;
+  governingLawCountry?: string;
   creditAmount: number;
   dueAt: string;
   buyerPhone?: string;
@@ -5963,6 +7835,36 @@ async function proposeTradeCreditAgreement(accessToken: string, payload: Propose
     accessToken,
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+async function respondToTradeCreditAgreement(accessToken: string, agreementId: string, status: "ACCEPTED" | "DECLINED") {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/respond`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ status })
+  });
+}
+
+async function cancelTradeCreditAgreement(accessToken: string, agreementId: string) {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/cancel`, {
+    accessToken,
+    method: "POST"
+  });
+}
+
+async function repayTradeCreditAgreement(accessToken: string, agreementId: string, amount: number) {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/repay`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ amount, idempotencyKey: `mobile-tc-repay-${Date.now()}` })
+  });
+}
+
+async function evaluateTradeCreditAgreement(accessToken: string, agreementId: string) {
+  return apiRequest<TradeCreditAgreementActionResponse>(`/trade-credit/${agreementId}/evaluate`, {
+    accessToken,
+    method: "POST"
   });
 }
 
@@ -6059,8 +7961,38 @@ async function listGroupCycles(accessToken: string, groupId: string) {
   return apiRequest<CyclesListResponse>(`/groups/${groupId}/cycles`, { accessToken });
 }
 
+async function listVisibleGroupCycles(accessToken: string, groupId: string, isMember: boolean) {
+  if (!isMember) {
+    return { cycles: [] };
+  }
+
+  try {
+    return await listGroupCycles(accessToken, groupId);
+  } catch (caught) {
+    if (caught instanceof Error && caught.message === "Only group members can view these cycles.") {
+      return { cycles: [] };
+    }
+    throw caught;
+  }
+}
+
 async function listGovernanceProposals(accessToken: string, groupId: string) {
   return apiRequest<GovernanceProposalsListResponse>(`/groups/${groupId}/governance/proposals`, { accessToken });
+}
+
+async function listVisibleGovernanceProposals(accessToken: string, groupId: string, isMember: boolean) {
+  if (!isMember) {
+    return { proposals: [] };
+  }
+
+  try {
+    return await listGovernanceProposals(accessToken, groupId);
+  } catch (caught) {
+    if (caught instanceof Error && caught.message === "You are not an active member of this group.") {
+      return { proposals: [] };
+    }
+    throw caught;
+  }
 }
 
 async function castGovernanceVote(accessToken: string, proposalId: string, vote: "APPROVE" | "REJECT") {
@@ -6068,6 +8000,30 @@ async function castGovernanceVote(accessToken: string, proposalId: string, vote:
     accessToken,
     method: "POST",
     body: JSON.stringify({ vote })
+  });
+}
+
+async function inviteGroupMember(accessToken: string, groupId: string, email: string, message: string) {
+  return apiRequest<GroupInvitationResponse>(`/groups/${groupId}/invitations`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(message.trim() ? { email: email.trim(), message: message.trim() } : { email: email.trim() })
+  });
+}
+
+async function proposeMemberExit(accessToken: string, groupId: string, targetUserId: string, reason: string) {
+  return apiRequest<GovernanceProposalResponse>(`/groups/${groupId}/governance/member-exit-proposals`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ targetUserId, reason: reason.trim() })
+  });
+}
+
+async function proposePayoutOrder(accessToken: string, groupId: string, proposedOrder: string[]) {
+  return apiRequest<GovernanceProposalResponse>(`/groups/${groupId}/governance/proposals`, {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ proposedOrder })
   });
 }
 
@@ -6116,7 +8072,7 @@ async function apiRequest<T>(
   options: {
     accessToken?: string;
     body?: string;
-    method?: "GET" | "PATCH" | "POST";
+    method?: "GET" | "PATCH" | "POST" | "PUT";
   } = {}
 ) {
   const response = await fetch(`${currentApiBaseUrl}${path}`, {
@@ -6143,7 +8099,7 @@ async function apiRequest<T>(
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: nativePage.backgroundColor,
     // RN's SafeAreaView only applies insets on iOS — pad the Android status
     // bar height manually so the toolbar doesn't sit under it.
     paddingTop: Platform.OS === "android" ? RNStatusBar.currentHeight ?? 0 : 0
@@ -6152,8 +8108,9 @@ const styles = StyleSheet.create({
     flex: 1
   },
   container: {
-    padding: 20,
-    paddingBottom: 96
+    backgroundColor: nativePage.backgroundColor,
+    padding: nativePage.contentPadding,
+    paddingBottom: nativePage.bottomNavPadding
   },
   header: {
     marginBottom: 20,
@@ -6203,11 +8160,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    shadowColor: "#001c64",
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 8,
-    elevation: 1
+    ...nativeShadow.card
   },
   greetingRow: {
     marginBottom: 12,
@@ -6591,6 +8544,89 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17
   },
+  accountMenuPanel: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 6,
+    marginBottom: 14,
+    padding: 12
+  },
+  accountMenuTitle: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    marginBottom: 2,
+    textTransform: "uppercase"
+  },
+  accountMenuItem: {
+    alignItems: "center",
+    borderRadius: 10,
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 48,
+    paddingHorizontal: 10,
+    paddingVertical: 8
+  },
+  accountMenuMarker: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainer,
+    borderRadius: 10,
+    height: 32,
+    justifyContent: "center",
+    width: 32
+  },
+  accountMenuMarkerDanger: {
+    backgroundColor: theme.dangerContainer
+  },
+  accountMenuMarkerText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "900"
+  },
+  accountMenuMarkerTextDanger: {
+    color: theme.onDangerContainer
+  },
+  accountMenuItemLabel: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "900"
+  },
+  accountMenuItemLabelDanger: {
+    color: theme.danger
+  },
+  accountMenuItemDetail: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: 2
+  },
+  mobileMoreBackdrop: {
+    backgroundColor: "rgba(0, 0, 0, 0.36)",
+    flex: 1,
+    justifyContent: "flex-end"
+  },
+  mobileMoreSheet: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    shadowColor: theme.onPrimaryContainer,
+    shadowOpacity: 0.18,
+    shadowOffset: { width: 0, height: -4 },
+    shadowRadius: 18,
+    elevation: 12
+  },
+  mobileMoreHandle: {
+    alignSelf: "center",
+    backgroundColor: theme.outlineVariant,
+    borderRadius: 999,
+    height: 5,
+    marginBottom: 12,
+    width: 42
+  },
   toolbarLabel: {
     color: theme.onSurfaceVariant,
     fontSize: 12,
@@ -6712,7 +8748,13 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.6,
-    marginBottom: 4
+    marginBottom: 2
+  },
+  lendingSummarySub: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "600",
+    marginBottom: 6
   },
   lendingSummaryEyebrowLight: {
     color: "rgba(255,255,255,0.8)",
@@ -6869,6 +8911,21 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 14
   },
+  lendingPdfLink: {
+    marginTop: 12,
+    paddingVertical: 4
+  },
+  lendingPdfLinkText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  lendingCardTapHint: {
+    color: theme.primary,
+    fontSize: 12,
+    fontWeight: "800",
+    marginTop: 12
+  },
   lendingActionPrimary: {
     alignItems: "center",
     backgroundColor: theme.primary,
@@ -6946,6 +9003,65 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 12,
     elevation: 1
+  },
+  tradeCreateModalBackdrop: {
+    backgroundColor: "rgba(0, 0, 0, 0.42)",
+    flex: 1,
+    justifyContent: "flex-end",
+    padding: 14
+  },
+  tradeReviewModalBackdrop: {
+    backgroundColor: "rgba(0, 0, 0, 0.42)",
+    flex: 1,
+    justifyContent: "center",
+    paddingBottom: nativePage.bottomNavPadding,
+    paddingHorizontal: 14,
+    paddingTop: 28
+  },
+  tradeReviewModalScroll: {
+    maxHeight: "82%",
+    width: "100%"
+  },
+  tradeReviewModalScrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingVertical: 12
+  },
+  tradeCreateModalSheet: {
+    maxHeight: "88%"
+  },
+  tradeCreateModalContent: {
+    paddingTop: 18
+  },
+  tradeCreditListToolbar: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 12
+  },
+  tradeCreditToolbarFilters: {
+    flex: 1,
+    marginHorizontal: -20
+  },
+  tradeCreditCreateButton: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 12
+  },
+  tradeCreditCreateButtonIcon: {
+    color: theme.onPrimary,
+    fontSize: 18,
+    fontWeight: "900",
+    lineHeight: 20
+  },
+  tradeCreditCreateButtonText: {
+    color: theme.onPrimary,
+    fontSize: 11,
+    fontWeight: "900"
   },
   tradeCreateKicker: {
     color: theme.primary,
@@ -7091,6 +9207,26 @@ const styles = StyleSheet.create({
     color: theme.primary,
     fontSize: 13,
     fontWeight: "900"
+  },
+  tradeReviewModalCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 14,
+    padding: 18
+  },
+  tradeReviewGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10
+  },
+  tradeReviewCell: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 12,
+    flexBasis: "45%",
+    flexGrow: 1,
+    padding: 12
   },
   tradeInvoiceMobileCard: {
     backgroundColor: theme.surfaceContainerLowest,
@@ -8044,6 +10180,114 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "800"
   },
+  dashHeroCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginTop: 4,
+    padding: 18
+  },
+  dashHeroTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12
+  },
+  dashHeroEyebrow: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    marginBottom: 4
+  },
+  dashHeroGreeting: {
+    color: theme.onSurface,
+    fontSize: 20,
+    fontWeight: "900"
+  },
+  dashTierRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    marginTop: 6
+  },
+  dashTierDot: {
+    borderRadius: 4,
+    height: 8,
+    width: 8
+  },
+  dashTierText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  dashScoreBadge: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 16,
+    minWidth: 84,
+    paddingHorizontal: 16,
+    paddingVertical: 10
+  },
+  dashScoreValue: {
+    color: theme.onPrimary,
+    fontSize: 26,
+    fontWeight: "900"
+  },
+  dashScoreLabel: {
+    color: theme.primaryContainer,
+    fontSize: 10,
+    fontWeight: "800",
+    marginTop: 2
+  },
+  dashStatRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 16
+  },
+  dashStatTile: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 14,
+    flex: 1,
+    paddingVertical: 14
+  },
+  dashStatValue: {
+    color: theme.onSurface,
+    fontSize: 22,
+    fontWeight: "900"
+  },
+  dashStatLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 4
+  },
+  dashVerifyNudge: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 12,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  dashVerifyNudgeText: {
+    color: theme.onWarningContainer,
+    fontSize: 13,
+    fontWeight: "800",
+    textAlign: "center"
+  },
+  dashGroupHint: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 12,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  dashGroupHintText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "700"
+  },
   dashboardSummaryCard: {
     backgroundColor: theme.surfaceContainerLowest,
     borderColor: theme.outlineVariant,
@@ -8298,15 +10542,41 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 5
   },
-  businessBars: {
-    alignItems: "flex-end",
-    flexDirection: "row",
-    gap: 4,
-    minHeight: 92
+  businessDebtorAmount: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "900"
   },
-  businessBar: {
+  businessDebtorHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "800"
+  },
+  businessDebtorName: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "900"
+  },
+  businessDebtorSummary: {
+    gap: 7
+  },
+  businessDebtorSummaryRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    justifyContent: "space-between"
+  },
+  businessDebtFill: {
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    height: "100%"
+  },
+  businessDebtTrack: {
     backgroundColor: theme.surfaceContainerHigh,
-    flex: 1
+    borderRadius: 999,
+    height: 7,
+    overflow: "hidden"
   },
   businessMetricGrid: {
     flexDirection: "row",
@@ -8857,7 +11127,384 @@ const styles = StyleSheet.create({
     color: theme.onSecondaryContainer
   },
   groupList: {
-    gap: 10
+    gap: 12
+  },
+  groupsSection: {
+    gap: 14,
+    marginBottom: 16
+  },
+  workspaceWrap: {
+    gap: 14,
+    marginTop: 8
+  },
+  workspaceSection: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+    padding: 14
+  },
+  workspaceAdminSection: {
+    backgroundColor: theme.primaryContainer,
+    borderColor: theme.primary
+  },
+  workspaceSectionHead: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 2
+  },
+  workspaceSectionTitle: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "700"
+  },
+  workspaceSectionCount: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "600"
+  },
+  workspaceRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    paddingVertical: 4
+  },
+  workspaceAvatar: {
+    alignItems: "center",
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 16,
+    height: 32,
+    justifyContent: "center",
+    width: 32
+  },
+  workspaceAvatarText: {
+    color: theme.onPrimaryContainer,
+    fontSize: 14,
+    fontWeight: "700"
+  },
+  workspaceRowTitle: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  workspaceRowSub: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17
+  },
+  workspaceBadgeAdmin: {
+    backgroundColor: theme.primary,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3
+  },
+  workspaceBadgeAdminText: {
+    color: theme.onPrimary,
+    fontSize: 11,
+    fontWeight: "700"
+  },
+  workspaceCollectBanner: {
+    backgroundColor: theme.successContainer,
+    borderRadius: 12,
+    gap: 2,
+    padding: 12
+  },
+  workspaceCollectLabel: {
+    color: theme.onSuccessContainer,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.5
+  },
+  workspaceCollectName: {
+    color: theme.onSuccessContainer,
+    fontSize: 18,
+    fontWeight: "800"
+  },
+  workspaceMini: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+    marginTop: 6,
+    textTransform: "uppercase"
+  },
+  workspaceDot: {
+    borderRadius: 5,
+    height: 10,
+    width: 10
+  },
+  workspaceDotPaid: {
+    backgroundColor: theme.success
+  },
+  workspaceDotPending: {
+    backgroundColor: theme.warning
+  },
+  workspacePayStatus: {
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  workspacePaid: {
+    color: theme.success,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  workspacePending: {
+    color: theme.warning,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  workspaceHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontStyle: "italic",
+    marginTop: 4
+  },
+  workspaceCycleBadge: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 14,
+    height: 28,
+    justifyContent: "center",
+    width: 28
+  },
+  workspaceCycleBadgeText: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  workspaceLiveDot: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3
+  },
+  workspaceLiveDotText: {
+    color: theme.onWarningContainer,
+    fontSize: 11,
+    fontWeight: "700"
+  },
+  workspaceVoteRow: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 6,
+    padding: 12
+  },
+  workspaceBadgeDone: {
+    backgroundColor: theme.successContainer,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4
+  },
+  workspaceBadgeDoneText: {
+    color: theme.onSuccessContainer,
+    fontSize: 11,
+    fontWeight: "700"
+  },
+  workspaceBadgeVote: {
+    backgroundColor: theme.primary,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6
+  },
+  workspaceBadgeVoteText: {
+    color: theme.onPrimary,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  voteModalCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 18,
+    gap: 10,
+    margin: 24,
+    marginTop: "auto",
+    marginBottom: "auto",
+    padding: 20
+  },
+  voteModalTitle: {
+    color: theme.onSurface,
+    fontSize: 18,
+    fontWeight: "800"
+  },
+  voteTallyRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginVertical: 6
+  },
+  voteTallyCell: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderRadius: 10,
+    flex: 1,
+    paddingVertical: 10
+  },
+  voteTallyNum: {
+    color: theme.onSurface,
+    fontSize: 20,
+    fontWeight: "800"
+  },
+  voteButtonRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4
+  },
+  voteApprove: {
+    alignItems: "center",
+    backgroundColor: theme.success,
+    borderRadius: 12,
+    flex: 1,
+    paddingVertical: 14
+  },
+  voteApproveText: {
+    color: theme.onSuccess,
+    fontSize: 15,
+    fontWeight: "700"
+  },
+  voteReject: {
+    alignItems: "center",
+    backgroundColor: theme.danger,
+    borderRadius: 12,
+    flex: 1,
+    paddingVertical: 14
+  },
+  voteRejectText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "700"
+  },
+  workspaceAdminForm: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 12,
+    gap: 8,
+    marginTop: 8,
+    padding: 12
+  },
+  workspaceChoice: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 10,
+    borderWidth: 1,
+    flex: 1,
+    paddingVertical: 12
+  },
+  workspaceChoiceActive: {
+    backgroundColor: theme.primary,
+    borderColor: theme.primary
+  },
+  workspaceChoiceText: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  workspaceChoiceTextActive: {
+    color: theme.onPrimary
+  },
+  workspaceMemberPick: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 12
+  },
+  workspaceMemberPickActive: {
+    backgroundColor: theme.primary,
+    borderColor: theme.primary
+  },
+  workspaceOrderRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 4
+  },
+  workspaceOrderNum: {
+    color: theme.onSurfaceVariant,
+    fontSize: 14,
+    fontWeight: "800",
+    width: 18
+  },
+  workspaceOrderBtn: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 8,
+    height: 32,
+    justifyContent: "center",
+    width: 32
+  },
+  workspaceOrderBtnText: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  inviteLinkBox: {
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginVertical: 6,
+    padding: 12
+  },
+  inviteLinkText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 18
+  },
+  inviteWaButton: {
+    alignItems: "center",
+    backgroundColor: "#25D366",
+    borderRadius: 12,
+    paddingVertical: 14
+  },
+  inviteWaButtonText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "700"
+  },
+  groupsIntro: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 4
+  },
+  groupModalBackdrop: {
+    backgroundColor: "rgba(11,31,51,0.45)",
+    flex: 1,
+    justifyContent: "flex-end"
+  },
+  groupModalCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    maxHeight: "85%",
+    paddingBottom: 24,
+    paddingHorizontal: 18,
+    paddingTop: 16
+  },
+  groupModalHeader: {
+    alignItems: "center",
+    borderBottomColor: theme.outlineVariant,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    justifyContent: "space-between",
+    marginBottom: 12,
+    paddingBottom: 12
+  },
+  groupModalTitle: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 17,
+    fontWeight: "900"
+  },
+  groupModalScrollContent: {
+    paddingBottom: 8
   },
   groupFilterRow: {
     flexDirection: "row",
@@ -8964,11 +11611,16 @@ const styles = StyleSheet.create({
   groupMarketCard: {
     backgroundColor: theme.surfaceContainerLowest,
     borderColor: theme.outlineVariant,
-    borderRadius: 8,
+    borderRadius: 14,
     borderWidth: 1,
+    elevation: 2,
     gap: 12,
     overflow: "hidden",
-    padding: 14
+    padding: 16,
+    shadowColor: "#001c64",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8
   },
   groupMarketAccent: {
     backgroundColor: theme.outlineVariant,
@@ -9045,6 +11697,50 @@ const styles = StyleSheet.create({
     color: theme.onSurfaceVariant,
     fontSize: 12,
     fontWeight: "800"
+  },
+  toggleRow: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLow,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  toggleRowCopy: {
+    flex: 1,
+    gap: 2
+  },
+  toggleRowLabel: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "900"
+  },
+  // Switch: knob sits left when off, right when on (track justifyContent),
+  // and the track colour flips to primary — a tap toggles both.
+  switchTrack: {
+    alignItems: "center",
+    backgroundColor: theme.outlineVariant,
+    borderRadius: 999,
+    flexDirection: "row",
+    height: 30,
+    justifyContent: "flex-start",
+    paddingHorizontal: 3,
+    width: 52
+  },
+  switchTrackOn: {
+    backgroundColor: theme.primary,
+    justifyContent: "flex-end"
+  },
+  switchKnob: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    elevation: 2,
+    height: 24,
+    width: 24
   },
   groupAmount: {
     color: theme.onSurface,

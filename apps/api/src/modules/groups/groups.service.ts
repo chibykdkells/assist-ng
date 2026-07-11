@@ -24,7 +24,7 @@ type GroupWithMembers = {
   description: string | null;
   contributionAmount: unknown;
   contributionFrequency: string;
-  memberCap: number;
+  memberCap: number | null;
   visibility: string;
   collectionMethod: string;
   adminFeeEnabled: boolean;
@@ -92,7 +92,7 @@ export class GroupsService {
   async create(userId: string, dto: CreateGroupDto) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true }
+      select: { id: true, role: true }
     });
 
     if (!user) {
@@ -108,9 +108,15 @@ export class GroupsService {
       }
     }
 
+    // Only a platform admin can create a PUBLIC (publicly discoverable) group.
+    // Everyone else's groups are PRIVATE — visible only to members and the
+    // people they invite — so no one's group list fills with unrelated groups.
+    const visibility = user.role === "PLATFORM_ADMIN" ? dto.visibility : "PRIVATE";
+
     const group = await this.prisma.group.create({
       data: {
         ...dto,
+        visibility,
         createdById: userId,
         members: {
           create: {
@@ -143,7 +149,10 @@ export class GroupsService {
     const groups = await this.prisma.group.findMany({
       where: {
         OR: [
-          { visibility: "PUBLIC" },
+          // Publicly discoverable groups are only those created by a platform
+          // admin. Otherwise a user sees only groups they created or are a
+          // member of (accepting an invitation adds the membership).
+          { visibility: "PUBLIC", createdBy: { role: "PLATFORM_ADMIN" } },
           { createdById: userId },
           { members: { some: { userId } } }
         ]
@@ -592,7 +601,10 @@ export class GroupsService {
     hasConsented: boolean,
     isMember: boolean
   ) {
-    if (isMember || group.status !== "OPEN" || group.members.length >= group.memberCap || !hasConsented) {
+    // A null memberCap means no fixed cap — the group stays open to invites
+    // (the join gate on group.status === "OPEN" still locks it once started).
+    const atCapacity = group.memberCap != null && group.members.length >= group.memberCap;
+    if (isMember || group.status !== "OPEN" || atCapacity || !hasConsented) {
       return false;
     }
 

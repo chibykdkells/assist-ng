@@ -313,11 +313,19 @@ enum AuditAction {
   TRADE_CREDIT_REPAYMENT_MADE
   TRADE_CREDIT_AGREEMENT_COMPLETED
   TRADE_CREDIT_AGREEMENT_DEFAULTED
+  TRADE_CREDIT_REMINDER_SENT
 }
 
 enum RecoveryAttemptStatus {
   SUCCEEDED
   FAILED
+}
+
+enum CustomerSource {
+  MANUAL
+  INVOICE
+  INVOICE_SCAN
+  TRADE_CREDIT
 }
 
 model User {
@@ -332,6 +340,11 @@ model User {
   emailVerifiedAt   DateTime?
   phoneVerifiedAt   DateTime?
   lastLoginAt       DateTime?
+  // Invited debtors: created automatically when a supplier documents a debt
+  // for someone not yet on Assist. They cannot log in until they register
+  // ("claim" the account), at which point their debt history is waiting.
+  isPlaceholder     Boolean           @default(false)
+  invitedAt         DateTime?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
@@ -351,6 +364,10 @@ model User {
   sentCommunitySignals CommunityTrustSignal[] @relation("SentCommunitySignals")
   receivedCommunitySignals CommunityTrustSignal[] @relation("ReceivedCommunitySignals")
   auditLogs AuditLog[] @relation("ActorAuditLogs")
+  businessCustomers BusinessCustomer[]
+  businessProfile   BusinessProfile?
+  businessDocuments BusinessDocument[]
+  businessCatalogItems BusinessCatalogItem[]
   notifications Notification[]
   notificationPreference NotificationPreference?
   createdNotificationTemplateVersions NotificationTemplateVersion[] @relation("CreatedNotificationTemplateVersions")
@@ -434,7 +451,9 @@ model Group {
   description          String?
   contributionAmount   Decimal               @db.Decimal(14, 2)
   contributionFrequency ContributionFrequency
-  memberCap            Int
+  // Nullable = no fixed cap: admin keeps inviting while OPEN; membership locks
+  // once the group is started for contribution.
+  memberCap            Int?
   visibility           GroupVisibility       @default(PUBLIC)
   collectionMethod     CollectionMethod      @default(WALLET)
   adminFeeEnabled      Boolean               @default(false)
@@ -896,6 +915,15 @@ model P2PAgreement {
   totalRepayable          Decimal            @db.Decimal(14, 2)
   repaidTotal             Decimal            @default(0) @db.Decimal(14, 2)
   purpose                 String?
+  governingLawCountry     String             @default("NG")
+  agreementDocumentTitle  String?
+  agreementDocumentBody   String?
+  agreementDocumentHash   String?
+  agreementVersion        Int                @default(1)
+  acceptedDocumentHash    String?
+  acceptedAt              DateTime?
+  acceptedByIp            String?
+  acceptedByUserAgent     String?
   // The lender supplies these at proposal time, asserting (not verifying)
   // that the number is reachable on WhatsApp. If set, propose() sends a
   // one-off mock WhatsApp invite via NotificationsService#sendWhatsAppMessage()
@@ -946,6 +974,11 @@ enum TradeCreditAgreementStatus {
   DEFAULTED
 }
 
+enum TradeCreditAgreementType {
+  GOODS
+  SERVICE
+}
+
 // Second roadmap use case (docs/21-roadmap-future-use-cases.md, "Trade
 // Credit"): a supplier evaluates a buyer's ATS profile/verification level
 // instead of informal reputation, then extends goods on credit. Unlike
@@ -962,6 +995,18 @@ model TradeCreditAgreement {
   repaidTotal      Decimal                    @default(0) @db.Decimal(14, 2)
   dueAt            DateTime
   status           TradeCreditAgreementStatus @default(PROPOSED)
+  agreementType    TradeCreditAgreementType   @default(GOODS)
+  slaSummary       String?
+  governingLawCountry String                  @default("NG")
+  agreementDocumentTitle String?
+  agreementDocumentBody String?
+  agreementDocumentHash String?
+  agreementVersion Int                        @default(1)
+  invoiceDocumentId String?
+  acceptedDocumentHash String?
+  acceptedAt       DateTime?
+  acceptedByIp     String?
+  acceptedByUserAgent String?
   proposedAt       DateTime                   @default(now())
   respondedAt      DateTime?
   completedAt      DateTime?
@@ -982,6 +1027,111 @@ model TradeCreditAgreement {
   @@index([supplierId])
   @@index([buyerId])
   @@index([status])
+}
+
+enum BusinessDocumentKind {
+  INVOICE
+  RECEIPT
+}
+
+enum VerificationPurpose {
+  EMAIL_VERIFY
+  PHONE_VERIFY
+  PASSWORD_RESET
+}
+
+// One-time codes for email/phone verification and password reset. Only the
+// hash is stored; codes expire and are attempt-limited, so possession of the
+// inbox/phone — not knowledge of an email address — is what proves identity.
+model VerificationToken {
+  id         String              @id @default(cuid())
+  identifier String
+  purpose    VerificationPurpose
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int                 @default(0)
+  createdAt  DateTime            @default(now())
+
+  @@index([identifier, purpose])
+}
+
+// Every invoice or receipt a business sends, whether or not money is owed.
+// The PDF/WhatsApp message is generated client-side; this row is the
+// business's permanent, filterable sales paper trail.
+model BusinessDocument {
+  id            String               @id @default(cuid())
+  ownerId       String
+  kind          BusinessDocumentKind
+  customerName  String
+  customerPhone String?
+  customerEmail String?
+  items         Json?
+  totalSold     Decimal              @db.Decimal(14, 2)
+  amountPaid    Decimal              @default(0) @db.Decimal(14, 2)
+  balance       Decimal              @default(0) @db.Decimal(14, 2)
+  channel       String               @default("PDF")
+  createdAt     DateTime             @default(now())
+
+  owner         User                 @relation(fields: [ownerId], references: [id])
+
+  @@index([ownerId, createdAt])
+}
+
+// A business's reusable product/service memory. It is learned from sent
+// invoices/receipts and can later become the base for ecommerce listings.
+model BusinessCatalogItem {
+  id             String   @id @default(cuid())
+  ownerId        String
+  name           String
+  normalizedName String
+  unitPrice      Decimal? @db.Decimal(14, 2)
+  timesUsed      Int      @default(1)
+  lastUsedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  owner          User     @relation(fields: [ownerId], references: [id])
+
+  @@unique([ownerId, normalizedName])
+  @@index([ownerId, lastUsedAt])
+}
+
+// The entity behind a GROUP_ADMIN account. Unregistered businesses operate
+// as sole traders under the owner's personal identity (businessName only);
+// registered businesses add their CAC number, which unlocks the "Verified
+// Business" badge on every document and message customers see.
+model BusinessProfile {
+  id           String    @id @default(cuid())
+  userId       String    @unique
+  businessName String
+  cacNumber    String?
+  address      String?
+  verifiedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user         User      @relation(fields: [userId], references: [id])
+}
+
+// A business's private customer book. Filled silently from every touchpoint
+// (invoices sent, receipts scanned, trade credit issued) and manually —
+// independent of whether the customer owes anything or has an Assist account.
+model BusinessCustomer {
+  id        String         @id @default(cuid())
+  ownerId   String
+  name      String
+  phone     String
+  email     String?
+  address   String?
+  source    CustomerSource @default(MANUAL)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  owner     User           @relation(fields: [ownerId], references: [id])
+
+  @@unique([ownerId, phone])
+  @@index([ownerId])
 }
 
 model TradeCreditRepayment {

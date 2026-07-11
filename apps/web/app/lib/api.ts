@@ -1,5 +1,9 @@
 import type {
   ApiEnvelope,
+  BusinessCatalogListResponse,
+  CustomersListResponse,
+  DocumentsListResponse,
+  RecordDocumentResponse,
   AssistScoreResponse,
   AuditAction,
   CommunitySignalType,
@@ -174,6 +178,7 @@ export type RegisterPayload = {
   lastName: string;
   password: string;
   role?: "INDIVIDUAL_USER" | "GROUP_ADMIN" | "COOPERATIVE_ADMIN";
+  businessName?: string;
 };
 
 export async function registerAccount(payload: RegisterPayload) {
@@ -182,7 +187,11 @@ export async function registerAccount(payload: RegisterPayload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  const body = (await response.json()) as ApiEnvelope<{ user: unknown; nextStep: string }>;
+  const body = (await response.json()) as ApiEnvelope<{
+    user: unknown;
+    nextStep: string;
+    devVerification?: { emailCode?: string; phoneCode?: string };
+  }>;
   if (!response.ok || body.error) {
     throw new Error(body.error?.message ?? "Unable to create account.");
   }
@@ -801,7 +810,8 @@ export type CreateGroupPayload = {
   description: string;
   contributionAmount: number;
   contributionFrequency: ContributionFrequency;
-  memberCap: number;
+  // Optional: omit when the admin hasn't fixed a member count yet.
+  memberCap?: number;
   visibility: GroupVisibility;
   collectionMethod: CollectionMethod;
   adminFeeEnabled: boolean;
@@ -1333,10 +1343,13 @@ export async function resolveReport(
 }
 
 export type CreateP2PAgreementPayload = {
-  borrowerEmail: string;
+  borrowerEmail?: string;
+  borrowerName?: string;
   principalAmount: number;
   interestAmount?: number;
   purpose?: string;
+  governingLawCountry?: string;
+  agreementDocumentBody?: string;
   dueAt: string;
   borrowerPhone?: string;
   borrowerWhatsappOptIn?: boolean;
@@ -1560,8 +1573,14 @@ export async function lookupTradeCreditBuyer(accessToken: string, email: string)
 }
 
 export type CreateTradeCreditAgreementPayload = {
-  buyerEmail: string;
+  buyerEmail?: string;
+  buyerName?: string;
   goodsDescription: string;
+  agreementType?: "GOODS" | "SERVICE";
+  slaSummary?: string;
+  governingLawCountry?: string;
+  agreementDocumentBody?: string;
+  invoiceDocumentId?: string;
   creditAmount: number;
   dueAt: string;
   buyerPhone?: string;
@@ -2134,6 +2153,122 @@ export async function getUserAssistScore(accessToken: string, userId: string) {
 
   if (!payload.data) {
     throw new Error("The API returned an empty member Trust Score response.");
+  }
+
+  return payload.data;
+}
+
+export async function listDocuments(
+  accessToken: string,
+  filters: { kind?: "INVOICE" | "RECEIPT"; q?: string } = {}
+) {
+  const params = new URLSearchParams();
+  if (filters.kind) {
+    params.set("kind", filters.kind);
+  }
+  if (filters.q) {
+    params.set("q", filters.q);
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const response = await fetch(`${apiBaseUrl}/documents${query}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<DocumentsListResponse>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to load sent documents.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty documents response.");
+  }
+
+  return payload.data;
+}
+
+export async function listCustomers(accessToken: string, q?: string) {
+  const params = new URLSearchParams();
+  if (q?.trim()) {
+    params.set("q", q.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const response = await fetch(`${apiBaseUrl}/customers${query}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<CustomersListResponse>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to load customers.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty customers response.");
+  }
+
+  return payload.data;
+}
+
+export async function listBusinessCatalog(accessToken: string, q?: string) {
+  const params = new URLSearchParams();
+  if (q?.trim()) {
+    params.set("q", q.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const response = await fetch(`${apiBaseUrl}/business-catalog${query}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<BusinessCatalogListResponse>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to load product catalog.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty catalog response.");
+  }
+
+  return payload.data;
+}
+
+export async function recordDocument(
+  accessToken: string,
+  input: {
+    customerName: string;
+    customerPhone?: string;
+    customerEmail?: string;
+    items?: Array<{ description: string; quantity?: string; unitCost?: string }>;
+    totalSold: number;
+    amountPaid?: number;
+    channel?: "PDF" | "WHATSAPP";
+    fromScan?: boolean;
+  }
+) {
+  const response = await fetch(`${apiBaseUrl}/documents`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`
+    },
+    body: JSON.stringify(input)
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<RecordDocumentResponse>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to record the document.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty document response.");
   }
 
   return payload.data;
