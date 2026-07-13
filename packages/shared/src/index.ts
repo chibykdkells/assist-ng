@@ -1178,6 +1178,8 @@ export type TradeCreditAgreementStatus = "PROPOSED" | "ACTIVE" | "DECLINED" | "C
 export type PublicTradeCreditAgreement = {
   id: string;
   supplierId: string;
+  branchId: string | null;
+  pendingApproval: boolean;
   buyerId: string;
   goodsDescription: string;
   agreementType: "GOODS" | "SERVICE";

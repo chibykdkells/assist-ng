@@ -52,10 +52,11 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
       title: "Trade",
       items: [
         { href: "/send-invoice", label: "Send Invoice", icon: "🧾", tone: "software" },
+        { href: "/debtors", label: "Debtors", icon: "💸", tone: "transport" },
         { href: "/customers", label: "Customers", icon: "C", tone: "food" },
         { href: "/documents", label: "Documents", icon: "🗂", tone: "office" },
         { href: "/trade-credit", label: "Trade Agreements", icon: "▤", tone: "utilities" },
-        { href: "/branches", label: "Branches", icon: "◫", tone: "transport" },
+        { href: "/branches", label: "Branches", icon: "◫", tone: "health" },
       ],
     },
     {
@@ -83,6 +84,28 @@ const adminSection: NavSection = {
   title: "Administration",
   items: [{ href: "/admin", label: "Admin Oversight", icon: "★", tone: "food" }],
 };
+
+// Branch staff get a focused surface scoped to their own branch — no owner-only
+// management (branch/staff admin, cross-branch reports).
+const staffSections: NavSection[] = [
+  {
+    title: "My branch",
+    items: [
+      { href: "/dashboard", label: "Home", icon: "⌂", tone: "software" },
+      { href: "/branches", label: "My Branch", icon: "◫", tone: "health" },
+    ],
+  },
+  {
+    title: "Trade",
+    items: [
+      { href: "/send-invoice", label: "Send Invoice", icon: "🧾", tone: "software" },
+      { href: "/debtors", label: "Debtors", icon: "💸", tone: "transport" },
+      { href: "/customers", label: "Customers", icon: "C", tone: "food" },
+      { href: "/documents", label: "Documents", icon: "🗂", tone: "office" },
+      { href: "/trade-credit", label: "Trade Agreements", icon: "▤", tone: "utilities" },
+    ],
+  },
+];
 
 function notificationTone(type: string): "info" | "warning" | "success" | "danger" {
   const t = type.toUpperCase();
@@ -245,7 +268,9 @@ export function AppShell({
   }
 
   const isPlatformAdmin = session.user.role === "PLATFORM_ADMIN";
-  const sections = sectionsByType[accountType];
+  const isStaff = session.user.role === "BUSINESS_STAFF";
+  const sections = isStaff ? staffSections : sectionsByType[accountType];
+  const accountLabel = isStaff ? "Staff" : accountType.charAt(0) + accountType.slice(1).toLowerCase();
 
   return (
     <main className={`app-shell${menuOpen ? " menu-open" : ""}`}>
@@ -282,7 +307,7 @@ export function AppShell({
         </div>
 
         <div className="app-sidebar-type-chip" aria-label="Account type">
-          {accountType.charAt(0) + accountType.slice(1).toLowerCase()}
+          {accountLabel}
         </div>
 
         <nav className="app-sidebar-nav">
@@ -325,7 +350,7 @@ export function AppShell({
             </strong>
             <small>{session.user.email}</small>
             <small>
-              {session.user.role} · {session.user.verificationLevel}
+              {isStaff ? "Branch staff" : `${session.user.role} · ${session.user.verificationLevel}`}
             </small>
           </div>
           <button className="ghost-button" onClick={signOut} style={{ width: "100%", marginTop: 8 }} type="button">

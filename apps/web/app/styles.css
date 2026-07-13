@@ -6456,3 +6456,46 @@ select.field-input {
   color: var(--on-surface);
   display: inline-block;
 }
+
+/* ----- Debtors page ----- */
+.debtor-hero {
+  background: linear-gradient(135deg, var(--brand-deep, #001c64), var(--primary, #0055c8));
+  color: #fff;
+  border-radius: 18px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.debtor-hero-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.82; }
+.debtor-hero-value { font-size: 34px; font-weight: 900; letter-spacing: -0.6px; font-variant-numeric: tabular-nums; }
+.debtor-hero-pill { font-size: 12px; font-weight: 800; border-radius: 999px; padding: 5px 12px; }
+.debtor-hero-pill.overdue { background: rgba(255, 90, 90, 0.22); color: #ffd9d9; }
+.debtor-hero-pill.ok { background: rgba(255, 255, 255, 0.18); color: #eaf1ff; }
+.debtor-filter-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.debtor-list { display: grid; gap: 10px; }
+.debtor-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.debtor-card.overdue { border-color: color-mix(in srgb, var(--critical, #c0392b) 45%, var(--outline-variant)); }
+.debtor-avatar {
+  width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
+  display: grid; place-items: center; font-weight: 900;
+  background: var(--primary-container); color: var(--primary);
+}
+.debtor-card.overdue .debtor-avatar { background: color-mix(in srgb, var(--critical, #c0392b) 16%, transparent); color: var(--critical, #c0392b); }
+.debtor-body { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.debtor-body small { color: var(--on-surface-variant); font-size: 12.5px; }
+.debtor-row-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.debtor-row-top strong { font-size: 15px; }
+.debtor-amount { font-weight: 900; font-variant-numeric: tabular-nums; }
+.debtor-overdue-text { color: var(--critical, #c0392b) !important; font-weight: 700; }
+.debtor-remind { text-decoration: none; white-space: nowrap; flex-shrink: 0; }
