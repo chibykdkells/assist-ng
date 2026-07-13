@@ -107,6 +107,12 @@ import { AccountScreen } from "./src/screens/utility-screens";
 import { VerificationChecklist } from "./src/screens/trust-checklist";
 import { BankLinkCard, DebtorsScreen, groupIntoDebtors } from "./src/screens/debtors-screen";
 import { CustomersScreen } from "./src/screens/customers-screen";
+import {
+  BranchesScreen,
+  type MobileBranch,
+  type MobileBusinessReport,
+  type MobileStaff
+} from "./src/screens/branches-screen";
 import { DocumentsScreen } from "./src/screens/documents-screen";
 import { nativePage, nativeShadow, theme } from "./src/theme";
 
@@ -337,6 +343,12 @@ function AppContent() {
   const [myP2PAgreements, setMyP2PAgreements] = useState<P2PAgreementsMineListResponse>({ agreements: [] });
   const [myTradeCreditAgreements, setMyTradeCreditAgreements] = useState<TradeCreditAgreementsMineListResponse>({ agreements: [] });
   const [savedCustomers, setSavedCustomers] = useState<CustomersListResponse>({ customers: [] });
+  const [businessReport, setBusinessReport] = useState<MobileBusinessReport | null>(null);
+  const [businessBranches, setBusinessBranches] = useState<MobileBranch[]>([]);
+  const [businessStaff, setBusinessStaff] = useState<MobileStaff[]>([]);
+  const [businessCanManage, setBusinessCanManage] = useState(false);
+  const [branchBusy, setBranchBusy] = useState(false);
+  const [branchNotice, setBranchNotice] = useState<string | null>(null);
   const [businessCatalog, setBusinessCatalog] = useState<BusinessCatalogListResponse>({ items: [] });
   const [businessProfile, setBusinessProfile] = useState<BusinessProfileResponse>({ profile: null });
   const [invoiceCustomerPrefill, setInvoiceCustomerPrefill] = useState<
@@ -1588,10 +1600,80 @@ function AppContent() {
     : [];
   const overflowMobileTabs = session ? mobileOverflowFor(session.user.role) : [];
 
+  async function loadBranchData(accessToken: string) {
+    try {
+      const [report, branchList] = await Promise.all([
+        getBusinessReportApi(accessToken),
+        listBranchesApi(accessToken)
+      ]);
+      setBusinessReport(report);
+      setBusinessBranches(branchList.branches);
+      setBusinessCanManage(branchList.canManage);
+      if (branchList.canManage) {
+        const staffList = await listBusinessStaffApi(accessToken);
+        setBusinessStaff(staffList.staff);
+      }
+    } catch (caught) {
+      setBranchNotice(caught instanceof Error ? caught.message : "Unable to load branches.");
+    }
+  }
+
+  async function onCreateBranchMobile(input: { name: string; code: string; address: string }) {
+    if (!session) return;
+    setBranchBusy(true);
+    setBranchNotice(null);
+    try {
+      await createBranchApi(session.tokens.accessToken, {
+        name: input.name.trim(),
+        code: input.code.trim() || undefined,
+        address: input.address.trim() || undefined
+      });
+      setBranchNotice("Branch added.");
+      await loadBranchData(session.tokens.accessToken);
+    } catch (caught) {
+      setBranchNotice(caught instanceof Error ? caught.message : "Could not add branch.");
+    } finally {
+      setBranchBusy(false);
+    }
+  }
+
+  async function onCreateStaffMobile(input: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    password: string;
+    branchId: string;
+    role: "MANAGER" | "CASHIER";
+  }) {
+    if (!session) return;
+    setBranchBusy(true);
+    setBranchNotice(null);
+    try {
+      await createBusinessStaffApi(session.tokens.accessToken, {
+        ...input,
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        email: input.email.trim(),
+        phone: input.phone.trim()
+      });
+      setBranchNotice("Staff login created. Share it with them.");
+      await loadBranchData(session.tokens.accessToken);
+    } catch (caught) {
+      setBranchNotice(caught instanceof Error ? caught.message : "Could not create staff.");
+    } finally {
+      setBranchBusy(false);
+    }
+  }
+
   function onSelectMobileTab(tab: MobileTab) {
     setMobileTab(tab);
     setMobileMenuOpen(false);
     setMobileOverflowOpen(false);
+    if (tab === "branches" && session) {
+      setBranchNotice(null);
+      void loadBranchData(session.tokens.accessToken);
+    }
   }
 
   function onSelectBottomTab(tab: MobileTabAction) {
@@ -1934,6 +2016,19 @@ function AppContent() {
                     });
                     onSelectMobileTab("invoice");
                   }}
+                />
+              ) : null}
+
+              {mobileTab === "branches" ? (
+                <BranchesScreen
+                  report={businessReport}
+                  branches={businessBranches}
+                  staff={businessStaff}
+                  canManage={businessCanManage}
+                  isSubmitting={branchBusy}
+                  notice={branchNotice}
+                  onCreateBranch={onCreateBranchMobile}
+                  onCreateStaff={onCreateStaffMobile}
                 />
               ) : null}
 
@@ -8154,6 +8249,45 @@ async function payContribution(accessToken: string, cycleId: string) {
     body: JSON.stringify({
       idempotencyKey: `mobile-pay-${cycleId}-${Date.now()}`
     })
+  });
+}
+
+async function getBusinessReportApi(accessToken: string) {
+  return apiRequest<MobileBusinessReport>("/business/reports", { accessToken });
+}
+
+async function listBranchesApi(accessToken: string) {
+  return apiRequest<{ branches: MobileBranch[]; canManage: boolean }>("/business/branches", { accessToken });
+}
+
+async function createBranchApi(accessToken: string, body: { name: string; code?: string; address?: string }) {
+  return apiRequest<{ branch: MobileBranch }>("/business/branches", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(body)
+  });
+}
+
+async function listBusinessStaffApi(accessToken: string) {
+  return apiRequest<{ staff: MobileStaff[] }>("/business/staff", { accessToken });
+}
+
+async function createBusinessStaffApi(
+  accessToken: string,
+  body: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    password: string;
+    branchId: string;
+    role: "MANAGER" | "CASHIER";
+  }
+) {
+  return apiRequest<{ staff: MobileStaff }>("/business/staff", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify(body)
   });
 }
 

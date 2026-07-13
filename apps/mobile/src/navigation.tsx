@@ -14,6 +14,7 @@ export type MobileTab =
   | "personal-lending"
   | "trust"
   | "groups"
+  | "branches"
   | "cooperatives"
   | "governance"
   | "reports";
@@ -105,6 +106,7 @@ export function mobileOverflowFor(role: UserRole): MobileOverflowTabDef[] {
     // businesses collect into their own bank account (Mono link), so there is
     // no dedicated Assist wallet for this role.
     return [
+      { id: "branches", label: "Branches", icon: "◫", tone: "utilities" },
       { id: "customers", label: "Customers", icon: "👥", tone: "food" },
       { id: "trust", label: "Trust Score", icon: "★", tone: "office" },
       { id: "documents", label: "Documents", icon: "D", tone: "office" },
