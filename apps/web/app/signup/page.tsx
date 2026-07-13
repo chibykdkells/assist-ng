@@ -180,11 +180,13 @@ export default function SignUpPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("+234");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [businessName, setBusinessName] = useState("");
 
   const [emailToken, setEmailToken] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
+  const [devCodesShown, setDevCodesShown] = useState(false);
 
   function onPickType(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,14 +199,22 @@ export default function SignUpPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await registerAccount({
+      const result = await registerAccount({
         firstName,
         lastName,
         email,
         phone,
         password,
         role: accountType ? roleForAccountType(accountType) : undefined,
+        businessName: accountType === "BUSINESS" && businessName.trim() ? businessName.trim() : undefined,
       });
+      // Mock delivery (dev/demo) returns the codes so signup can complete
+      // without a real inbox; production sends them to email/phone only.
+      if (result?.devVerification) {
+        setEmailToken(result.devVerification.emailCode ?? "");
+        setPhoneOtp(result.devVerification.phoneCode ?? "");
+        setDevCodesShown(true);
+      }
       setStep("verify");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create account.");
@@ -306,6 +316,12 @@ export default function SignUpPage() {
               <span>Last name</span>
               <input onChange={(event) => setLastName(event.target.value)} required value={lastName} />
             </label>
+            {accountType === "BUSINESS" ? (
+              <label>
+                <span>Business name (as your customers know it)</span>
+                <input onChange={(event) => setBusinessName(event.target.value)} value={businessName} />
+              </label>
+            ) : null}
             <label>
               <span>Email</span>
               <input
@@ -318,12 +334,12 @@ export default function SignUpPage() {
               />
             </label>
             <label>
-              <span>Phone (Nigerian, +234...)</span>
+              <span>Phone number</span>
               <input
                 autoComplete="tel"
                 inputMode="tel"
                 onChange={(event) => setPhone(event.target.value)}
-                placeholder="+2348012345678"
+                placeholder="0803 123 4567"
                 required
                 type="tel"
                 value={phone}
@@ -356,7 +372,9 @@ export default function SignUpPage() {
             <div>
               <h2>Verify email and phone</h2>
               <p style={{ color: "var(--on-surface-variant)", fontSize: 13 }}>
-                In this environment, verification is mocked — any 4+ character token/OTP is accepted.
+                {devCodesShown
+                  ? "Dev environment: the codes below were pre-filled for you. In production they arrive by email and SMS."
+                  : "Enter the codes we sent to your email and phone."}
               </p>
             </div>
             <label>

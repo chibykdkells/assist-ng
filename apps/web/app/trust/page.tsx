@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { AssistScoreResponse } from "@assist/shared";
+import { atsEventLabel, atsEventPoints, type AssistScoreResponse } from "@assist/shared";
 import { AppShell } from "../components/app-shell";
 import { getMyAssistScore } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -13,7 +13,7 @@ const trustExplainerSections: { id: string; title: string; body: ReactNode }[] =
     body: (
       <>
         <p>
-          Your Assist Trust Score (ATS) is a number between 0 and 100 that reflects how reliably you participate
+          Your Assist Trust Score (ATS) is a number on a 0 to 1000 scale that reflects how reliably you participate
           in financial commitments on ASSIST — repaying loans on time, contributing to groups, completing
           identity checks, and earning the trust of people you transact with.
         </p>
@@ -45,7 +45,7 @@ const trustExplainerSections: { id: string; title: string; body: ReactNode }[] =
           </li>
         </ul>
         <p>
-          The total is rounded to a single 0–100 number, plus a <em>confidence</em> rating that reflects how
+          The total is shown as a single 0 to 1000 score, plus a <em>confidence</em> rating that reflects how
           much activity we've actually observed. Brand new accounts start with low confidence even at a
           decent score.
         </p>
@@ -130,10 +130,20 @@ const tierCopy: Record<string, { label: string; description: string }> = {
 };
 const tierOrder = ["LEVEL_0", "LEVEL_1", "LEVEL_2", "LEVEL_3"];
 
+// Trust Score v2 tier identity (0–1000). Matches the mobile tier chip.
+const trustTierMeta: Record<string, { emoji: string; color: string }> = {
+  BUILDING: { emoji: "🌱", color: "#4f9a6c" },
+  TRUSTED: { emoji: "🤝", color: "#2b8cb0" },
+  RELIABLE: { emoji: "⭐", color: "#2f6fd0" },
+  PILLAR: { emoji: "🏛️", color: "#5b54cc" },
+  GUARDIAN: { emoji: "👑", color: "#bf9834" }
+};
+
 export default function TrustPage() {
   const { session } = useSession();
   const [score, setScore] = useState<AssistScoreResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isBusiness = session?.user.role === "GROUP_ADMIN";
 
   useEffect(() => {
     if (!session) return;
@@ -143,7 +153,14 @@ export default function TrustPage() {
   }, [session]);
 
   return (
-    <AppShell title="Trust Score" subtitle="Your verifiable financial reputation, scored from 0 to 100.">
+    <AppShell
+      title="Trust Score"
+      subtitle={
+        isBusiness
+          ? "Your business trust rating from 0 to 1000. Get verified and complete trade deals to climb."
+          : "Your trust rating from 0 to 1000. Get verified and pay on time to climb."
+      }
+    >
       {error ? <p className="form-error">{error}</p> : null}
       {!score ? (
         <div className="pp-card">Loading…</div>
@@ -151,24 +168,36 @@ export default function TrustPage() {
         <>
           <div className="trust-hero-row">
             <div className="trust-score-hero">
-              <div className="trust-tier-badge-row">
-                <span className="trust-tier-dot" />
-                <span>{tierCopy[score.score.verificationLevel]?.label}</span>
+              <div className="trust-tier-badge-row" style={{ color: trustTierMeta[score.score.tier.key].color }}>
+                <span>{trustTierMeta[score.score.tier.key].emoji}</span>
+                <span>{score.score.tier.name}</span>
               </div>
               <div className="trust-gauge-circle">
                 <strong>{score.score.score}</strong>
-                <small>/ 100</small>
+                <small>points</small>
               </div>
               <span className="trust-gauge-caption">Trust Score</span>
-              <span className="status-pill completed">{score.score.confidence} confidence</span>
+              {score.score.nextTier ? (
+                <span className="status-pill completed">
+                  {score.score.pointsToNextTier} pts to {score.score.nextTier.name}
+                </span>
+              ) : (
+                <span className="status-pill completed">Top tier reached</span>
+              )}
             </div>
             <div className="trust-breakdown-card">
-              <h3>ATS Breakdown</h3>
+              <h3>Score Breakdown</h3>
               <div className="trust-breakdown-grid">
                 {[
-                  { label: "Identity", value: score.score.components.identityTrust, max: 20 },
-                  { label: "Reliability", value: score.score.components.contributionReliability, max: 35 },
-                  { label: "Community", value: score.score.components.communityTrust, max: 15 }
+                  { label: "Account & ID", value: score.score.components.identityWallet, max: 150 },
+                  {
+                    label: isBusiness ? "Trade & repayments" : "Paying on time",
+                    value: score.score.components.contributionReliability,
+                    max: 320
+                  },
+                  { label: "Trusted by others", value: score.score.components.communityTrust, max: 110 },
+                  { label: "Time & activity", value: score.score.components.tenureDepth, max: 70 },
+                  { label: "Bank link", value: score.score.components.financialStability, max: 50 }
                 ].map((item) => (
                   <div className="trust-breakdown-item" key={item.label}>
                     <span>{item.label}</span>
@@ -219,22 +248,25 @@ export default function TrustPage() {
             <div className="pp-section">
               <h2 className="pp-section-title">Recent score events</h2>
               <div className="pp-list">
-                {score.events.slice(0, 8).map((event) => (
+                {score.events.slice(0, 8).map((event) => {
+                  const pts = atsEventPoints(event.eventType, event.points);
+                  return (
                   <div className="pp-list-row" key={event.id}>
-                    <div className="pp-list-icon">{event.points >= 0 ? "+" : "−"}</div>
+                    <div className="pp-list-icon">{pts >= 0 ? "+" : "−"}</div>
                     <div className="pp-list-body">
-                      <strong>{event.eventType}</strong>
+                      <strong>{atsEventLabel(event.eventType)}</strong>
                       <small>{new Date(event.createdAt).toLocaleString()}</small>
                     </div>
                     <strong
                       style={{
-                        color: event.points >= 0 ? "var(--on-primary-container)" : "var(--on-error-container)"
+                        color: pts >= 0 ? "var(--on-primary-container)" : "var(--on-error-container)"
                       }}
                     >
-                      {event.points > 0 ? `+${event.points}` : event.points}
+                      {pts > 0 ? `+${pts}` : pts}
                     </strong>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : null}

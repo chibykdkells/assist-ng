@@ -20,6 +20,27 @@ export class UsersService {
     });
   }
 
+  /**
+   * Turns an invited placeholder (created when a supplier documented a debt
+   * for someone not yet on Assist) into a real account. The user id is
+   * preserved, so every agreement, notification, and score event recorded
+   * against the invitation is already theirs the moment they register.
+   */
+  claimPlaceholder(id: string, input: CreateUserInput) {
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        email: input.email,
+        phone: input.phone,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        passwordHash: input.passwordHash,
+        role: input.role ?? "INDIVIDUAL_USER",
+        isPlaceholder: false
+      }
+    });
+  }
+
   findByEmail(email: string) {
     return this.prisma.user.findUnique({
       where: { email }

@@ -63,7 +63,7 @@ export function catBadgeStyle(tone: CatTone): { backgroundColor: string; color: 
 }
 
 export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
-  if (role === "GROUP_ADMIN") {
+  if (role === "GROUP_ADMIN" || role === "BUSINESS_STAFF") {
     // Business traders run on their own bank account (Mono link), so the
     // debtor book replaces Wallet in the footer: Home | Debtors | Trade |
     // Send Invoice | Account. Wallet stays reachable from the overflow menu.
@@ -100,12 +100,13 @@ export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
 }
 
 export function mobileOverflowFor(role: UserRole): MobileOverflowTabDef[] {
-  if (role === "GROUP_ADMIN") {
+  if (role === "GROUP_ADMIN" || role === "BUSINESS_STAFF") {
     // Business traders: Customers and Reports in the overflow menu. No Wallet —
     // businesses collect into their own bank account (Mono link), so there is
     // no dedicated Assist wallet for this role.
     return [
       { id: "customers", label: "Customers", icon: "👥", tone: "food" },
+      { id: "trust", label: "Trust Score", icon: "★", tone: "office" },
       { id: "documents", label: "Documents", icon: "D", tone: "office" },
       { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
     ];

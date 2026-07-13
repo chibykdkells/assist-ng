@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  atsEventLabel,
+  atsEventPoints,
   auditActions,
   notificationChannels,
   notificationDeliveryStatuses,
@@ -2081,7 +2083,7 @@ export function AdminLogin() {
       return matchesSearch && matchesFrequency && matchesTrustTier;
     });
     const dashboardScore = assistScore?.score.score ?? null;
-    const dashboardScoreProgress = Math.max(0, Math.min(100, dashboardScore ?? 0));
+    const dashboardScoreProgress = Math.max(0, Math.min(100, ((dashboardScore ?? 0) / 1000) * 100));
     const dashboardTier = verificationTierLabel(assistScore?.score.verificationLevel ?? session.user.verificationLevel);
     const dashboardActiveGroups = groups.groups.filter((group) => group.status === "ACTIVE");
     const dashboardPreviewGroups = (dashboardActiveGroups.length ? dashboardActiveGroups : groups.groups).slice(0, 2);
@@ -2217,7 +2219,7 @@ export function AdminLogin() {
               <span className="metric-label">Your level</span>
               <strong>Tier 2</strong>
               <div className="group-progress-track"><span style={{ width: `${Math.max(10, dashboardScoreProgress || 75)}%` }} /></div>
-              <small>{dashboardScore ?? 75}/100 pts to Tier 3</small>
+              <small>{dashboardScore ?? 750} Trust Score points</small>
             </div>
           </section>
         </section>
@@ -2299,7 +2301,7 @@ export function AdminLogin() {
               >
                 <div>
                   <strong>{dashboardScore ?? "--"}</strong>
-                  <small>ATS / 100</small>
+                  <small>ATS points</small>
                 </div>
               </div>
               <div className="trust-foundation-copy">
@@ -2418,18 +2420,20 @@ export function AdminLogin() {
                 </div>
                 <div className="trust-gauge-circle">
                   <strong>{assistScore.score.score}</strong>
-                  <small>/ 100</small>
+                  <small>points</small>
                 </div>
                 <span className="trust-gauge-caption">Trust Score</span>
                 <span className="status-pill completed">{assistScore.score.confidence} confidence</span>
               </div>
               <div className="trust-breakdown-card">
-                <h3>ATS Breakdown</h3>
+                <h3>Score Breakdown</h3>
                 <div className="trust-breakdown-grid">
                   {[
-                    { label: "Identity", value: assistScore.score.components.identityTrust, max: 20 },
-                    { label: "Reliability", value: assistScore.score.components.contributionReliability, max: 35 },
-                    { label: "Community", value: assistScore.score.components.communityTrust, max: 15 }
+                    { label: "Identity & Wallet", value: assistScore.score.components.identityWallet, max: 150 },
+                    { label: "Reliability", value: assistScore.score.components.contributionReliability, max: 320 },
+                    { label: "Community", value: assistScore.score.components.communityTrust, max: 110 },
+                    { label: "Tenure & Depth", value: assistScore.score.components.tenureDepth, max: 70 },
+                    { label: "Financial", value: assistScore.score.components.financialStability, max: 50 }
                   ].map((item) => (
                     <div className="trust-breakdown-item" key={item.label}>
                       <span>{item.label}</span>
@@ -2482,8 +2486,8 @@ export function AdminLogin() {
             <div className="event-strip">
               {assistScore.events.slice(0, 3).map((event) => (
                 <span key={event.id}>
-                  <strong>{event.eventType}</strong>
-                  <small>{event.points > 0 ? `+${event.points}` : event.points}</small>
+                  <strong>{atsEventLabel(event.eventType)}</strong>
+                  <small>{atsEventPoints(event.eventType, event.points) > 0 ? `+${atsEventPoints(event.eventType, event.points)}` : atsEventPoints(event.eventType, event.points)}</small>
                 </span>
               ))}
             </div>
@@ -4351,7 +4355,7 @@ export function AdminLogin() {
                       <div className="status-list compact">
                         <div>
                           <span>Identity</span>
-                          <strong>{selectedMemberScore.score.score.components.identityTrust}</strong>
+                          <strong>{selectedMemberScore.score.score.components.identityWallet}</strong>
                         </div>
                         <div>
                           <span>Reliability</span>
@@ -4365,8 +4369,8 @@ export function AdminLogin() {
                       <div className="event-strip">
                         {selectedMemberScore.score.events.slice(0, 3).map((event) => (
                           <span key={event.id}>
-                            <strong>{event.eventType}</strong>
-                            <small>{event.points > 0 ? `+${event.points}` : event.points}</small>
+                            <strong>{atsEventLabel(event.eventType)}</strong>
+                            <small>{atsEventPoints(event.eventType, event.points) > 0 ? `+${atsEventPoints(event.eventType, event.points)}` : atsEventPoints(event.eventType, event.points)}</small>
                           </span>
                         ))}
                       </div>
@@ -5207,7 +5211,7 @@ export function AdminLogin() {
         <h1>Financial trust infrastructure for Nigerian groups and cooperatives</h1>
         <div className="auth-proof-grid">
           <span>
-            <strong>100-pt ATS</strong>
+            <strong>1000-pt ATS</strong>
             <small>Identity, reliability, community</small>
           </span>
           <span>
@@ -5327,7 +5331,10 @@ export function AdminLogin() {
   );
 }
 
-function describeTransaction(transaction: { type: string; providerReference: string | null }) {
+function describeTransaction(transaction: { type: string; label?: string; providerReference: string | null }) {
+  if (transaction.label) {
+    return transaction.label;
+  }
   const reference = transaction.providerReference ?? "";
   if (reference.startsWith("mock-deposit")) {
     return "Deposit";
@@ -5341,7 +5348,13 @@ function describeTransaction(transaction: { type: string; providerReference: str
   if (reference.startsWith("mock-recovery")) {
     return "Recovery debit";
   }
-  return transaction.type === "CREDIT" ? "Credit" : "Contribution";
+  if (reference.startsWith("p2p-loan")) {
+    return transaction.type === "CREDIT" ? "Lending payback received" : "Lending payback";
+  }
+  if (reference.startsWith("trade-credit")) {
+    return transaction.type === "CREDIT" ? "Trade credit payment received" : "Trade credit payback";
+  }
+  return transaction.type === "CREDIT" ? "Credit" : "Debit";
 }
 
 const verificationTierOrderWeb = ["LEVEL_0", "LEVEL_1", "LEVEL_2", "LEVEL_3"];

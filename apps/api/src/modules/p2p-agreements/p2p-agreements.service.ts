@@ -1,13 +1,22 @@
+import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type { P2PAgreementStatus, Prisma } from "@prisma/client";
+import { countryLabel } from "../../common/country";
+import * as bcrypt from "bcryptjs";
 import { AssistScoreService } from "../assist-score/assist-score.service";
 import { AuditService } from "../audit/audit.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { WalletsService } from "../wallets/wallets.service";
+import { AcceptPublicP2PAgreementDto } from "./dto/accept-public-p2p-agreement.dto";
 import { CreateP2PAgreementDto } from "./dto/create-p2p-agreement.dto";
 import { MakeP2PRepaymentDto } from "./dto/make-p2p-repayment.dto";
 import { RespondP2PAgreementDto } from "./dto/respond-p2p-agreement.dto";
+
+function publicAppUrl(path: string) {
+  const base = (process.env.PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 /**
  * First slice of the "Peer-to-Peer Financial Agreements" roadmap use case
@@ -37,15 +46,51 @@ export class P2PAgreementsService {
   ) {}
 
   async propose(lenderId: string, dto: CreateP2PAgreementDto) {
-    const [lender, borrower] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: lenderId }, select: { firstName: true, lastName: true } }),
-      this.prisma.user.findUnique({
-        where: { email: dto.borrowerEmail.toLowerCase() },
-        select: { id: true, firstName: true, lastName: true }
-      })
-    ]);
+    const borrowerEmail = dto.borrowerEmail?.trim().toLowerCase() || null;
+    if (!borrowerEmail && !dto.borrowerPhone) {
+      throw new BadRequestException("Add either the borrower's Assist email or their phone number.");
+    }
+
+    const lender = await this.prisma.user.findUnique({
+      where: { id: lenderId },
+      select: { firstName: true, lastName: true }
+    });
+    if (!lender) {
+      throw new NotFoundException("Lender not found.");
+    }
+
+    let borrower = borrowerEmail
+      ? await this.prisma.user.findUnique({
+          where: { email: borrowerEmail },
+          select: { id: true, firstName: true, lastName: true, isPlaceholder: true }
+        })
+      : null;
+    if (!borrower && dto.borrowerPhone) {
+      borrower = await this.prisma.user.findUnique({
+        where: { phone: dto.borrowerPhone },
+        select: { id: true, firstName: true, lastName: true, isPlaceholder: true }
+      });
+    }
     if (!borrower) {
-      throw new NotFoundException("Borrower not found.");
+      if (!dto.borrowerPhone) {
+        throw new BadRequestException("This borrower isn't on Assist yet. Add their phone number to record the loan.");
+      }
+      const nameParts = (dto.borrowerName ?? "").trim().split(/\s+/).filter(Boolean);
+      const fallbackName = borrowerEmail?.split("@")[0] ?? dto.borrowerPhone;
+      const firstName = nameParts[0] ?? fallbackName;
+      const lastName = nameParts.slice(1).join(" ") || "(invited)";
+      borrower = await this.prisma.user.create({
+        data: {
+          email: borrowerEmail ?? `phone-${dto.borrowerPhone.replace(/\D/g, "")}-${randomUUID()}@placeholder.assist.local`,
+          phone: dto.borrowerPhone,
+          firstName,
+          lastName,
+          passwordHash: `invited-${randomUUID()}`,
+          isPlaceholder: true,
+          invitedAt: new Date()
+        },
+        select: { id: true, firstName: true, lastName: true, isPlaceholder: true }
+      });
     }
     if (borrower.id === lenderId) {
       throw new BadRequestException("You cannot propose an agreement with yourself.");
@@ -58,7 +103,22 @@ export class P2PAgreementsService {
 
     const interestAmount = dto.interestAmount ?? 0;
     const totalRepayable = dto.principalAmount + interestAmount;
-    const borrowerWhatsappOptIn = Boolean(dto.borrowerPhone && dto.borrowerWhatsappOptIn);
+    const borrowerWhatsappOptIn = Boolean(dto.borrowerPhone && (dto.borrowerWhatsappOptIn || borrower.isPlaceholder));
+    const governingLawCountry = dto.governingLawCountry?.trim().toUpperCase() || "NG";
+    const documentTitle = "Personal Lending Agreement";
+    const documentBody =
+      dto.agreementDocumentBody?.trim() ||
+      this.buildP2PAgreementDocument({
+        lenderName: `${lender.firstName} ${lender.lastName}`,
+        borrowerName: `${borrower.firstName} ${borrower.lastName}`.replace(/\s+\(invited\)$/, ""),
+        principalAmount: dto.principalAmount,
+        interestAmount,
+        totalRepayable,
+        purpose: dto.purpose?.trim() || null,
+        dueAt,
+        governingLawCountry
+      });
+    const documentHash = this.hashAgreementDocument(documentBody);
 
     const agreement = await this.prisma.p2PAgreement.create({
       data: {
@@ -67,7 +127,11 @@ export class P2PAgreementsService {
         principalAmount: dto.principalAmount,
         interestAmount,
         totalRepayable,
-        purpose: dto.purpose,
+        purpose: dto.purpose?.trim() || null,
+        governingLawCountry,
+        agreementDocumentTitle: documentTitle,
+        agreementDocumentBody: documentBody,
+        agreementDocumentHash: documentHash,
         dueAt,
         borrowerPhone: dto.borrowerPhone,
         borrowerWhatsappOptIn
@@ -93,11 +157,11 @@ export class P2PAgreementsService {
     let finalAgreement = agreement;
     if (borrowerWhatsappOptIn && lender) {
       const lenderName = `${lender.firstName} ${lender.lastName}`;
-      const link = `https://assist.ng/agreements/${agreement.id}`;
+      const link = publicAppUrl(`/agreements/${agreement.id}`);
       await this.notificationsService.sendWhatsAppMessage({
         userId: borrower.id,
         title: "Loan agreement invitation",
-        body: `Dear ${borrower.firstName}, ${lenderName} is inviting you to sign a loan agreement on Assist NG for the sum of NGN ${dto.principalAmount.toLocaleString()}. Click the link below to get started, or ignore if you didn't have this conversation with ${lenderName}.\n${link}`,
+        body: `Dear ${borrower.firstName}, ${lenderName} is inviting you to review a loan agreement on Assist NG for NGN ${dto.principalAmount.toLocaleString()}. Open the secure link to review and accept only if you recognize this arrangement.\n${link}`,
         metadata: { agreementId: agreement.id }
       });
       finalAgreement = await this.prisma.p2PAgreement.update({
@@ -122,6 +186,9 @@ export class P2PAgreementsService {
     }
 
     if (dto.status === "DECLINED") {
+      if (agreement.acceptedAt) {
+        throw new ConflictException("This agreement has already been accepted.");
+      }
       const updated = await this.prisma.p2PAgreement.update({
         where: { id: agreementId },
         data: { status: "DECLINED", respondedAt: new Date() }
@@ -146,6 +213,31 @@ export class P2PAgreementsService {
       return { agreement: this.toPublicAgreement(updated), nextStep: "AGREEMENT_DECLINED" };
     }
 
+    const borrowerBalance = await this.walletsService.getBalance(borrowerId);
+    if (borrowerBalance === null) {
+      const updated = await this.prisma.p2PAgreement.update({
+        where: { id: agreementId },
+        data: {
+          acceptedAt: agreement.acceptedAt ?? new Date(),
+          acceptedDocumentHash: agreement.agreementDocumentHash,
+          respondedAt: agreement.respondedAt
+        }
+      });
+      return { agreement: this.toPublicAgreement(updated), nextStep: "BORROWER_WALLET_REQUIRED" };
+    }
+
+    return this.activateAgreement(agreement, borrowerId, {});
+  }
+
+  private async activateAgreement(
+    agreement: Awaited<ReturnType<P2PAgreementsService["getAgreementOrThrow"]>>,
+    actorUserId: string,
+    meta: { ip?: string | null; userAgent?: string | null; source?: string } = {}
+  ) {
+    const borrowerBalance = await this.walletsService.getBalance(agreement.borrowerId);
+    if (borrowerBalance === null) {
+      throw new BadRequestException("The borrower needs to create a wallet before funds can be disbursed.");
+    }
     const lenderBalance = await this.walletsService.getBalance(agreement.lenderId);
     if (lenderBalance === null) {
       throw new BadRequestException("The lender does not have a wallet.");
@@ -161,30 +253,47 @@ export class P2PAgreementsService {
       userId: agreement.lenderId,
       type: "DEBIT",
       amount: principalAmount,
-      idempotencyKey: `p2p-disburse-debit-${agreementId}`,
-      providerReference: `p2p-loan-${agreementId}`,
-      metadata: { agreementId, role: "LENDER", kind: "DISBURSEMENT" }
+      idempotencyKey: `p2p-disburse-debit-${agreement.id}`,
+      providerReference: `p2p-loan-${agreement.id}`,
+      metadata: { agreementId: agreement.id, role: "LENDER", kind: "DISBURSEMENT" }
     });
     const credit = await this.walletsService.recordTransaction({
       userId: agreement.borrowerId,
       type: "CREDIT",
       amount: principalAmount,
-      idempotencyKey: `p2p-disburse-credit-${agreementId}`,
-      providerReference: `p2p-loan-${agreementId}`,
-      metadata: { agreementId, role: "BORROWER", kind: "DISBURSEMENT" }
+      idempotencyKey: `p2p-disburse-credit-${agreement.id}`,
+      providerReference: `p2p-loan-${agreement.id}`,
+      metadata: { agreementId: agreement.id, role: "BORROWER", kind: "DISBURSEMENT" }
     });
+    if (!credit) {
+      throw new BadRequestException("The borrower needs to create a wallet before funds can be disbursed.");
+    }
 
+    const now = new Date();
     const updated = await this.prisma.p2PAgreement.update({
-      where: { id: agreementId },
-      data: { status: "ACTIVE", respondedAt: new Date(), disbursementTransactionId: credit?.id }
+      where: { id: agreement.id },
+      data: {
+        status: "ACTIVE",
+        respondedAt: now,
+        acceptedAt: agreement.acceptedAt ?? now,
+        acceptedDocumentHash: agreement.agreementDocumentHash,
+        acceptedByIp: meta.ip ?? null,
+        acceptedByUserAgent: meta.userAgent ?? null,
+        disbursementTransactionId: credit.id
+      }
     });
 
     await this.auditService.record({
-      actorUserId: borrowerId,
+      actorUserId,
       action: "P2P_AGREEMENT_ACCEPTED",
       targetType: "P2PAgreement",
-      targetId: agreementId,
-      metadata: { principalAmount }
+      targetId: agreement.id,
+      metadata: {
+        principalAmount,
+        source: meta.source ?? "AUTHENTICATED",
+        documentHash: agreement.agreementDocumentHash,
+        agreementVersion: agreement.agreementVersion
+      }
     });
 
     await this.notificationsService.create({
@@ -192,7 +301,7 @@ export class P2PAgreementsService {
       type: "SYSTEM",
       title: "Loan agreement accepted",
       body: `The borrower accepted your agreement. NGN ${principalAmount.toLocaleString()} has been disbursed from your wallet.`,
-      metadata: { agreementId }
+      metadata: { agreementId: agreement.id }
     });
 
     return { agreement: this.toPublicAgreement(updated), nextStep: "AGREEMENT_ACTIVE" };
@@ -507,6 +616,154 @@ export class P2PAgreementsService {
     };
   }
 
+  async publicView(agreementId: string) {
+    const agreement = await this.prisma.p2PAgreement.findUnique({
+      where: { id: agreementId },
+      include: {
+        lender: { select: { firstName: true, lastName: true } },
+        borrower: { select: { firstName: true, isPlaceholder: true } },
+        repayments: { orderBy: { paidAt: "desc" }, select: { id: true, amount: true, paidAt: true } }
+      }
+    });
+    if (!agreement) {
+      throw new NotFoundException("Agreement not found.");
+    }
+
+    return {
+      agreement: {
+        id: agreement.id,
+        lenderName: `${agreement.lender.firstName} ${agreement.lender.lastName}`,
+        borrowerFirstName: agreement.borrower.firstName,
+        borrowerOnAssist: !agreement.borrower.isPlaceholder,
+        principalAmount: Number(agreement.principalAmount),
+        interestAmount: Number(agreement.interestAmount),
+        totalRepayable: Number(agreement.totalRepayable),
+        repaidTotal: Number(agreement.repaidTotal),
+        outstanding: Number(agreement.totalRepayable) - Number(agreement.repaidTotal),
+        purpose: agreement.purpose,
+        dueAt: agreement.dueAt.toISOString(),
+        status: agreement.status,
+        proposedAt: agreement.proposedAt.toISOString(),
+        governingLawCountry: agreement.governingLawCountry,
+        agreementDocumentTitle: agreement.agreementDocumentTitle,
+        agreementDocumentBody: agreement.agreementDocumentBody,
+        agreementDocumentHash: agreement.agreementDocumentHash,
+        agreementVersion: agreement.agreementVersion,
+        acceptedDocumentHash: agreement.acceptedDocumentHash,
+        acceptedAt: agreement.acceptedAt?.toISOString() ?? null,
+        repayments: agreement.repayments.map((repayment) => ({
+          id: repayment.id,
+          amount: Number(repayment.amount),
+          paidAt: repayment.paidAt.toISOString()
+        }))
+      }
+    };
+  }
+
+  async acceptPublic(
+    agreementId: string,
+    dto: AcceptPublicP2PAgreementDto,
+    meta: { ip?: string | null; userAgent?: string | null }
+  ) {
+    const agreement = await this.prisma.p2PAgreement.findUnique({
+      where: { id: agreementId },
+      include: {
+        borrower: {
+          select: {
+            id: true,
+            email: true,
+            phone: true,
+            firstName: true,
+            lastName: true,
+            isPlaceholder: true
+          }
+        }
+      }
+    });
+    if (!agreement) {
+      throw new NotFoundException("Agreement not found.");
+    }
+    if (agreement.status !== "PROPOSED") {
+      throw new ConflictException("This agreement is no longer awaiting acceptance.");
+    }
+    if (agreement.acceptedAt) {
+      throw new ConflictException("This agreement has already been accepted.");
+    }
+    if (!agreement.agreementDocumentHash || dto.acceptedDocumentHash !== agreement.agreementDocumentHash) {
+      throw new ConflictException("The agreement document changed. Refresh the page and review it again.");
+    }
+
+    const email = dto.email.trim().toLowerCase();
+    const existingIdentity = await this.prisma.user.findFirst({
+      where: {
+        id: { not: agreement.borrowerId },
+        OR: [{ email }, { phone: dto.phone }]
+      },
+      select: { id: true }
+    });
+    if (existingIdentity) {
+      throw new ConflictException("That email or phone number belongs to another Assist account.");
+    }
+
+    let actorUserId = agreement.borrowerId;
+    if (agreement.borrower.isPlaceholder) {
+      actorUserId = (
+        await this.prisma.user.update({
+          where: { id: agreement.borrowerId },
+          data: {
+            email,
+            phone: dto.phone,
+            firstName: dto.firstName?.trim() || agreement.borrower.firstName || email.split("@")[0],
+            lastName:
+              dto.lastName?.trim() ||
+              (agreement.borrower.lastName === "(invited)" ? "Borrower" : agreement.borrower.lastName) ||
+              "Borrower",
+            passwordHash: await bcrypt.hash(dto.password, 12),
+            isPlaceholder: false,
+            invitedAt: null
+          },
+          select: { id: true }
+        })
+      ).id;
+    } else if (agreement.borrower.email !== email || agreement.borrower.phone !== dto.phone) {
+      throw new ConflictException("Use the email and phone number already attached to this Assist account.");
+    }
+
+    const borrowerBalance = await this.walletsService.getBalance(actorUserId);
+    if (borrowerBalance === null) {
+      const updated = await this.prisma.p2PAgreement.update({
+        where: { id: agreementId },
+        data: {
+          acceptedAt: new Date(),
+          acceptedDocumentHash: agreement.agreementDocumentHash,
+          acceptedByIp: meta.ip ?? null,
+          acceptedByUserAgent: meta.userAgent ?? null
+        }
+      });
+      await this.auditService.record({
+        actorUserId,
+        action: "P2P_AGREEMENT_ACCEPTED",
+        targetType: "P2PAgreement",
+        targetId: agreementId,
+        metadata: {
+          source: "PUBLIC_LINK_PENDING_WALLET",
+          documentHash: agreement.agreementDocumentHash,
+          agreementVersion: agreement.agreementVersion
+        }
+      });
+      await this.notificationsService.create({
+        userId: agreement.lenderId,
+        type: "SYSTEM",
+        title: "Loan agreement accepted",
+        body: "The borrower accepted your loan agreement. Funds will disburse after the borrower creates a wallet.",
+        metadata: { agreementId }
+      });
+      return { agreement: this.toPublicAgreement(updated), nextStep: "BORROWER_WALLET_REQUIRED" };
+    }
+
+    return this.activateAgreement(agreement, actorUserId, { ...meta, source: "PUBLIC_LINK" });
+  }
+
   private async getAgreementOrThrow(agreementId: string) {
     const agreement = await this.prisma.p2PAgreement.findUnique({ where: { id: agreementId } });
     if (!agreement) {
@@ -524,6 +781,13 @@ export class P2PAgreementsService {
     totalRepayable: unknown;
     repaidTotal: unknown;
     purpose: string | null;
+    governingLawCountry?: string;
+    agreementDocumentTitle?: string | null;
+    agreementDocumentBody?: string | null;
+    agreementDocumentHash?: string | null;
+    agreementVersion?: number;
+    acceptedDocumentHash?: string | null;
+    acceptedAt?: Date | null;
     dueAt: Date;
     status: string;
     proposedAt: Date;
@@ -546,6 +810,13 @@ export class P2PAgreementsService {
       repaidTotal: Number(agreement.repaidTotal),
       outstanding: Number(agreement.totalRepayable) - Number(agreement.repaidTotal),
       purpose: agreement.purpose,
+      governingLawCountry: agreement.governingLawCountry ?? "NG",
+      agreementDocumentTitle: agreement.agreementDocumentTitle ?? null,
+      agreementDocumentBody: agreement.agreementDocumentBody ?? null,
+      agreementDocumentHash: agreement.agreementDocumentHash ?? null,
+      agreementVersion: agreement.agreementVersion ?? 1,
+      acceptedDocumentHash: agreement.acceptedDocumentHash ?? null,
+      acceptedAt: agreement.acceptedAt?.toISOString() ?? null,
       dueAt: agreement.dueAt.toISOString(),
       status: agreement.status,
       proposedAt: agreement.proposedAt.toISOString(),
@@ -558,5 +829,63 @@ export class P2PAgreementsService {
       whatsappInviteSentAt: agreement.whatsappInviteSentAt?.toISOString() ?? null,
       createdAt: agreement.createdAt.toISOString()
     };
+  }
+
+  private buildP2PAgreementDocument(input: {
+    lenderName: string;
+    borrowerName: string;
+    principalAmount: number;
+    interestAmount: number;
+    totalRepayable: number;
+    purpose: string | null;
+    dueAt: Date;
+    governingLawCountry: string;
+  }) {
+    const principal = `NGN ${input.principalAmount.toLocaleString()}`;
+    const interest = `NGN ${input.interestAmount.toLocaleString()}`;
+    const total = `NGN ${input.totalRepayable.toLocaleString()}`;
+    const dueDate = input.dueAt.toLocaleDateString("en-NG", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric"
+    });
+
+    const country = countryLabel(input.governingLawCountry);
+    const isNigeria = input.governingLawCountry.trim().toUpperCase() === "NG";
+    const evidenceClause = isNigeria
+      ? "Electronic acceptance and records are recognised as admissible evidence under the Evidence Act 2011 (Nigeria)."
+      : "Electronic acceptance and records may be relied upon as evidence under applicable local law.";
+    const generatedDate = new Date().toLocaleDateString("en-NG", { day: "2-digit", month: "long", year: "numeric" });
+
+    const clauses = [
+      `PRINCIPAL\nThe Lender agrees to lend ${principal} to the Borrower through Assist wallet rails where available.`,
+      `INTEREST OR FEE\nThe Borrower agrees to pay interest or a fee of ${interest}.`,
+      `TOTAL REPAYABLE\nThe Borrower agrees to repay a total of ${total}.`,
+      `REPAYMENT\nThe Borrower agrees to repay the outstanding balance in full on or before ${dueDate}. Any part-payment recorded on Assist reduces the balance but does not vary the remaining obligation unless both parties agree in writing.`,
+      `PURPOSE\n${input.purpose || "Personal lending purpose recorded by the parties."}`,
+      "DISBURSEMENT\nFunds move only through wallet ledger entries after the Borrower accepts and holds an eligible wallet.",
+      `ACCEPTANCE\nBy accepting this agreement through the Assist review link, the Borrower confirms the lending terms and the contact details used for future notices. ${evidenceClause}`,
+      `GOVERNING LAW\nThis agreement is governed by the laws of ${country}. Enforceability and remedies depend on applicable law, the available evidence, and the decision of any competent court or dispute-resolution body.`,
+      "RECORD INTEGRITY\nAssist stores the accepted document hash so the accepted version can be verified against later edits or disputes."
+    ].map((clause, index) => `${index + 1}. ${clause}`);
+
+    return [
+      "Personal Lending Agreement",
+      "",
+      `This Personal Lending Agreement is made under the laws of ${country} and records the lending terms agreed between the parties below.`,
+      "",
+      "PARTIES",
+      `Lender: ${input.lenderName}`,
+      `Borrower: ${input.borrowerName}`,
+      `Date prepared: ${generatedDate}`,
+      "",
+      ...clauses,
+      "",
+      `Generated by Assist on ${generatedDate}.`
+    ].join("\n");
+  }
+
+  private hashAgreementDocument(body: string) {
+    return createHash("sha256").update(body, "utf8").digest("hex");
   }
 }

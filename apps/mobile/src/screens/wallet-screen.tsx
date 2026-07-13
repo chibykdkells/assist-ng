@@ -220,13 +220,16 @@ function WalletActionButton({
   );
 }
 
-function describeTransaction(transaction: { type: string; providerReference: string | null }) {
+function describeTransaction(transaction: { type: string; label?: string; providerReference: string | null }) {
+  if (transaction.label) return transaction.label;
   const reference = transaction.providerReference ?? "";
   if (reference.startsWith("mock-deposit")) return "Deposit";
   if (reference.startsWith("mock-withdrawal")) return "Withdrawal";
   if (reference.startsWith("mock-payout")) return "Payout";
   if (reference.startsWith("mock-recovery")) return "Recovery debit";
-  return transaction.type === "CREDIT" ? "Credit" : "Contribution";
+  if (reference.startsWith("p2p-loan")) return transaction.type === "CREDIT" ? "Lending payback received" : "Lending payback";
+  if (reference.startsWith("trade-credit")) return transaction.type === "CREDIT" ? "Trade credit payment received" : "Trade credit payback";
+  return transaction.type === "CREDIT" ? "Credit" : "Debit";
 }
 
 function transactionTone(label: string): CatTone {

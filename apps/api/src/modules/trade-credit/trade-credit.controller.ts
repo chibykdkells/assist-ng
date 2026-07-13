@@ -64,6 +64,23 @@ export class TradeCreditController {
     return ok(await this.tradeCreditService.repay(id, user.sub, body));
   }
 
+  @Post(":id/record-repayment")
+  async recordRepayment(
+    @CurrentUser() user: AuthenticatedRequest["user"],
+    @Param("id") id: string,
+    @Body() body: MakeTradeCreditRepaymentDto
+  ) {
+    return ok(await this.tradeCreditService.recordOfflineRepayment(id, user.sub, body));
+  }
+
+  @Post(":id/reminder")
+  async logReminder(
+    @CurrentUser() user: AuthenticatedRequest["user"],
+    @Param("id") id: string
+  ) {
+    return ok(await this.tradeCreditService.logManualReminder(id, user.sub));
+  }
+
   @Post(":id/evaluate")
   async evaluate(
     @CurrentUser() user: AuthenticatedRequest["user"],

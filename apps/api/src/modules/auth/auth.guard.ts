@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import type { UserRole } from "@assist/shared";
+import { getJwtSecret } from "./jwt-secrets";
 
 type HttpRequest = {
   headers: {
@@ -33,7 +34,7 @@ export class AuthGuard implements CanActivate {
 
     try {
       request.user = await this.jwtService.verifyAsync(token, {
-        secret: this.configService.get<string>("JWT_ACCESS_SECRET") ?? "dev-access-secret"
+        secret: getJwtSecret(this.configService, "JWT_ACCESS_SECRET")
       });
       return true;
     } catch {

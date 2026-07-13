@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { Prisma, WalletTransactionType } from "@prisma/client";
 import { CreateWalletDto } from "./dto/create-wallet.dto";
+import { WALLET_PROVIDER_ADAPTER, type WalletProviderAdapter } from "./wallet-provider.adapter";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -8,7 +9,9 @@ import { PrismaService } from "../prisma/prisma.service";
 export class WalletsService {
   constructor(
     private readonly auditService: AuditService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Inject(WALLET_PROVIDER_ADAPTER)
+    private readonly walletProvider: WalletProviderAdapter
   ) {}
 
   async getMine(userId: string) {
@@ -44,10 +47,19 @@ export class WalletsService {
       throw new ConflictException("Wallet already exists for this user.");
     }
 
+    const provisioned = await this.walletProvider.provisionWallet({
+      userId,
+      email: user.email,
+      phone: user.phone,
+      firstName: dto.firstName,
+      lastName: dto.lastName
+    });
+
     const wallet = await this.prisma.wallet.create({
       data: {
         userId,
-        providerWalletReference: `mock-wallet-${userId}`
+        provider: provisioned.provider,
+        providerWalletReference: provisioned.providerWalletReference
       }
     });
 
@@ -94,13 +106,21 @@ export class WalletsService {
       throw new NotFoundException("Create a wallet before depositing.");
     }
 
+    const { providerReference } = await this.walletProvider.initiateDeposit({
+      userId,
+      providerWalletReference: wallet.providerWalletReference,
+      amount: dto.amount,
+      currency: wallet.currency,
+      idempotencyKey: dto.idempotencyKey
+    });
+
     const transaction = await this.recordTransaction({
       userId,
       type: "CREDIT",
       amount: dto.amount,
       idempotencyKey: dto.idempotencyKey,
-      providerReference: `mock-deposit-${dto.idempotencyKey}`,
-      metadata: { source: "mock-deposit" }
+      providerReference,
+      metadata: { source: "deposit", provider: this.walletProvider.provider }
     });
 
     await this.auditService.record({
@@ -117,13 +137,7 @@ export class WalletsService {
       wallet: this.toPublicWallet(updatedWallet!),
       transaction: transaction
         ? {
-            id: transaction.id,
-            type: transaction.type,
-            amount: Number(transaction.amount),
-            currency: transaction.currency,
-            status: transaction.status,
-            providerReference: transaction.providerReference,
-            createdAt: transaction.createdAt.toISOString()
+            ...this.toPublicTransaction(transaction)
           }
         : null,
       nextStep: "WALLET_FUNDED"
@@ -150,13 +164,26 @@ export class WalletsService {
       );
     }
 
+    // NOTE for real rails (Fintapay): a live adapter must not move money in
+    // initiateWithdrawal — it should stage/quote the transfer here, and only
+    // execute after the enforced ledger debit below succeeds (compensating
+    // by re-crediting if the provider transfer ultimately fails).
+    const { providerReference } = await this.walletProvider.initiateWithdrawal({
+      userId,
+      providerWalletReference: wallet.providerWalletReference,
+      amount: dto.amount,
+      currency: wallet.currency,
+      idempotencyKey: dto.idempotencyKey
+    });
+
     const transaction = await this.recordTransaction({
       userId,
       type: "DEBIT",
       amount: dto.amount,
       idempotencyKey: dto.idempotencyKey,
-      providerReference: `mock-withdrawal-${dto.idempotencyKey}`,
-      metadata: { source: "mock-withdrawal" }
+      providerReference,
+      metadata: { source: "withdrawal", provider: this.walletProvider.provider },
+      enforceBalance: true
     });
 
     await this.auditService.record({
@@ -173,13 +200,7 @@ export class WalletsService {
       wallet: this.toPublicWallet(updatedWallet!),
       transaction: transaction
         ? {
-            id: transaction.id,
-            type: transaction.type,
-            amount: Number(transaction.amount),
-            currency: transaction.currency,
-            status: transaction.status,
-            providerReference: transaction.providerReference,
-            createdAt: transaction.createdAt.toISOString()
+            ...this.toPublicTransaction(transaction)
           }
         : null,
       nextStep: "WALLET_WITHDRAWN"
@@ -187,11 +208,42 @@ export class WalletsService {
   }
 
   /**
-   * Records a WalletTransaction and adjusts balanceCached. This is a dumb
-   * ledger writer — it does not check sufficient funds before a DEBIT.
-   * Balance enforcement lives at the call sites that need it (pay(),
+   * Credits a wallet from a provider-initiated deposit (a customer paid into
+   * their Fintapay virtual account; the provider notifies us by webhook).
+   * The webhook event id is the idempotency key, so a redelivered webhook
+   * credits the balance exactly once. Returns null for an unknown wallet
+   * reference so the caller can ack-and-ignore rather than fail the webhook.
+   */
+  async applyProviderDeposit(input: {
+    providerWalletReference: string;
+    amount: number;
+    eventId: string;
+    providerReference?: string;
+  }) {
+    const wallet = await this.prisma.wallet.findUnique({
+      where: { providerWalletReference: input.providerWalletReference }
+    });
+    if (!wallet) {
+      return null;
+    }
+    return this.recordTransaction({
+      userId: wallet.userId,
+      type: "CREDIT",
+      amount: input.amount,
+      idempotencyKey: `webhook-deposit-${input.eventId}`,
+      providerReference: input.providerReference,
+      metadata: { source: "provider-webhook-deposit", providerWalletReference: input.providerWalletReference }
+    });
+  }
+
+  /**
+   * Records a WalletTransaction and adjusts balanceCached atomically.
+   * By default it does not check sufficient funds before a DEBIT —
+   * balance enforcement lives at the call sites that need it (pay(),
    * system recovery debit), since CREDIT and admin-driven flows never need
-   * it and a blanket check here would be the wrong layer for it.
+   * it. Pass `enforceBalance: true` to make the debit conditional: the
+   * balance check and the decrement then execute as one statement, so two
+   * concurrent debits cannot both spend the same funds.
    */
   async recordTransaction(input: {
     userId: string;
@@ -200,23 +252,38 @@ export class WalletsService {
     idempotencyKey: string;
     providerReference?: string;
     metadata?: Record<string, unknown>;
+    enforceBalance?: boolean;
   }) {
     const wallet = await this.prisma.wallet.findUnique({ where: { userId: input.userId } });
     if (!wallet) {
       return null;
     }
 
-    const existing = await this.prisma.walletTransaction.findUnique({
-      where: { idempotencyKey: input.idempotencyKey }
-    });
-    if (existing) {
-      return existing;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.walletTransaction.findUnique({
+        where: { idempotencyKey: input.idempotencyKey }
+      });
+      if (existing) {
+        return existing;
+      }
 
-    const signedAmount = input.type === "CREDIT" ? input.amount : -input.amount;
+      if (input.type === "DEBIT" && input.enforceBalance) {
+        const debited = await tx.wallet.updateMany({
+          where: { id: wallet.id, balanceCached: { gte: input.amount } },
+          data: { balanceCached: { decrement: input.amount } }
+        });
+        if (debited.count === 0) {
+          throw new BadRequestException("Insufficient wallet balance.");
+        }
+      } else {
+        const signedAmount = input.type === "CREDIT" ? input.amount : -input.amount;
+        await tx.wallet.update({
+          where: { id: wallet.id },
+          data: { balanceCached: { increment: signedAmount } }
+        });
+      }
 
-    const [transaction] = await this.prisma.$transaction([
-      this.prisma.walletTransaction.create({
+      return tx.walletTransaction.create({
         data: {
           walletId: wallet.id,
           userId: input.userId,
@@ -228,14 +295,8 @@ export class WalletsService {
           idempotencyKey: input.idempotencyKey,
           metadata: input.metadata as Prisma.InputJsonValue
         }
-      }),
-      this.prisma.wallet.update({
-        where: { id: wallet.id },
-        data: { balanceCached: Number(wallet.balanceCached) + signedAmount }
-      })
-    ]);
-
-    return transaction;
+      });
+    });
   }
 
   async getBalance(userId: string) {
@@ -251,16 +312,84 @@ export class WalletsService {
     });
 
     return {
-      transactions: transactions.map((transaction) => ({
-        id: transaction.id,
-        type: transaction.type,
-        amount: Number(transaction.amount),
-        currency: transaction.currency,
-        status: transaction.status,
-        providerReference: transaction.providerReference,
-        createdAt: transaction.createdAt.toISOString()
-      }))
+      transactions: transactions.map((transaction) => this.toPublicTransaction(transaction))
     };
+  }
+
+  private toPublicTransaction(transaction: {
+    id: string;
+    type: "DEBIT" | "CREDIT";
+    amount: unknown;
+    currency: string;
+    status: "PENDING" | "COMPLETED" | "FAILED";
+    providerReference: string | null;
+    metadata?: unknown;
+    createdAt: Date;
+  }) {
+    const { category, label } = this.classifyTransaction(transaction);
+    return {
+      id: transaction.id,
+      type: transaction.type,
+      category,
+      label,
+      amount: Number(transaction.amount),
+      currency: transaction.currency,
+      status: transaction.status,
+      providerReference: transaction.providerReference,
+      createdAt: transaction.createdAt.toISOString()
+    };
+  }
+
+  private classifyTransaction(transaction: {
+    type: "DEBIT" | "CREDIT";
+    providerReference: string | null;
+    metadata?: unknown;
+  }) {
+    const metadata =
+      transaction.metadata && typeof transaction.metadata === "object" && !Array.isArray(transaction.metadata)
+        ? (transaction.metadata as Record<string, unknown>)
+        : {};
+    const reference = transaction.providerReference ?? "";
+    const source = String(metadata.source ?? "");
+    const kind = String(metadata.kind ?? "");
+    const role = String(metadata.role ?? "");
+
+    if (source.includes("deposit") || reference.startsWith("mock-deposit")) {
+      return { category: "DEPOSIT" as const, label: "Wallet funding" };
+    }
+    if (source === "withdrawal" || reference.startsWith("mock-withdrawal")) {
+      return { category: "WITHDRAWAL" as const, label: "Withdrawal" };
+    }
+    if (metadata.recoveryAttemptId || reference.startsWith("mock-recovery")) {
+      return { category: "CONTRIBUTION_RECOVERY" as const, label: "Contribution recovery debit" };
+    }
+    if (metadata.payoutId || reference.startsWith("mock-payout")) {
+      return { category: "CONTRIBUTION_PAYOUT" as const, label: "Contribution payout" };
+    }
+    if (metadata.contributionPaymentId || (metadata.cycleId && metadata.groupId && transaction.type === "DEBIT")) {
+      return { category: "CONTRIBUTION" as const, label: "Contribution payment" };
+    }
+    if (reference.startsWith("p2p-loan") && kind === "DISBURSEMENT") {
+      return {
+        category: "LENDING_DISBURSEMENT" as const,
+        label: role === "BORROWER" ? "Loan received" : "Lending disbursement"
+      };
+    }
+    if (reference.startsWith("p2p-loan") && kind === "REPAYMENT") {
+      return {
+        category: "LENDING_PAYBACK" as const,
+        label: role === "LENDER" ? "Lending payback received" : "Lending payback"
+      };
+    }
+    if (reference.startsWith("trade-credit") && kind === "REPAYMENT") {
+      return {
+        category: "TRADE_CREDIT_PAYBACK" as const,
+        label: role === "SUPPLIER" ? "Trade credit payment received" : "Trade credit payback"
+      };
+    }
+    return transaction.type === "CREDIT"
+      ? { category: "CREDIT" as const, label: "Credit" }
+      : { category: "DEBIT" as const, label: "Debit" };
   }
 
   private toPublicWallet(wallet: {

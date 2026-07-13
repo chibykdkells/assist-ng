@@ -21,6 +21,16 @@ const baseSection: NavSection = {
   ],
 };
 
+// Businesses collect into their own bank account (Mono link) — no Assist
+// wallet for this account type, so their overview omits it.
+const businessOverviewSection: NavSection = {
+  title: "Overview",
+  items: [
+    { href: "/dashboard", label: "Home", icon: "⌂", tone: "software" },
+    { href: "/trust", label: "Trust Score", icon: "✓", tone: "office" },
+  ],
+};
+
 const sectionsByType: Record<AccountType, NavSection[]> = {
   INDIVIDUAL: [
     baseSection,
@@ -37,13 +47,14 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
     },
   ],
   BUSINESS: [
-    baseSection,
+    businessOverviewSection,
     {
       title: "Trade",
       items: [
         { href: "/send-invoice", label: "Send Invoice", icon: "🧾", tone: "software" },
-        { href: "/trade-credit", label: "Trade Credit", icon: "▤", tone: "utilities" },
-        { href: "/agreements", label: "Trade Agreements", icon: "↔", tone: "office" },
+        { href: "/customers", label: "Customers", icon: "C", tone: "food" },
+        { href: "/documents", label: "Documents", icon: "🗂", tone: "office" },
+        { href: "/trade-credit", label: "Trade Agreements", icon: "▤", tone: "utilities" },
       ],
     },
     {
@@ -213,6 +224,12 @@ export function AppShell({
   const { session, status } = useRequireSession();
   const { signOut } = useSession();
   const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Close the mobile nav drawer whenever the route changes.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   // Account type is derived from the server-persisted user role — the source
   // of truth set at registration.
@@ -230,7 +247,30 @@ export function AppShell({
   const sections = sectionsByType[accountType];
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell${menuOpen ? " menu-open" : ""}`}>
+      <div className="app-mobilebar">
+        <button
+          className="app-mobilebar-burger"
+          onClick={() => setMenuOpen((open) => !open)}
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={menuOpen}
+          type="button"
+        >
+          {menuOpen ? "✕" : "☰"}
+        </button>
+        <div className="app-mobilebar-brand">
+          <span className="brand-mark">A</span>
+          <strong>Assist NG</strong>
+        </div>
+        <NotificationBell accessToken={session.tokens.accessToken} />
+      </div>
+
+      <div
+        className="app-drawer-overlay"
+        onClick={() => setMenuOpen(false)}
+        aria-hidden="true"
+      />
+
       <aside className="app-sidebar">
         <div className="brand-block">
           <span className="brand-mark">A</span>

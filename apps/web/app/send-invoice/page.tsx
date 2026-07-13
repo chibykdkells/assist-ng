@@ -2,9 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  groupBusinessDocuments,
+  type BusinessCatalogListResponse,
+  type DocumentsListResponse,
+  type PublicBusinessDocument,
+  type PublicBusinessDocumentGroup
+} from "@assist/shared";
 import { AppShell } from "../components/app-shell";
+import { DocumentReviewModal } from "../components/document-review";
 import { accountTypeFromRole } from "../lib/account-type";
+import { listBusinessCatalog, listDocuments, recordDocument } from "../lib/api";
 import { useSession } from "../lib/session";
 
 type LineItem = { id: string; description: string; amount: string };
@@ -44,15 +53,47 @@ export default function SendInvoicePage() {
   const [items, setItems] = useState<LineItem[]>([newItem()]);
   const [amountPaid, setAmountPaid] = useState("");
   const [note, setNote] = useState("Kindly make payment on or before the due date.");
+  const [recentDocuments, setRecentDocuments] = useState<DocumentsListResponse>({ documents: [] });
+  const [catalog, setCatalog] = useState<BusinessCatalogListResponse>({ items: [] });
+  const [selectedGroup, setSelectedGroup] = useState<PublicBusinessDocumentGroup | null>(null);
+  const [sentDocumentChannel, setSentDocumentChannel] = useState<"PDF" | "WHATSAPP" | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    Promise.all([
+      listDocuments(session.tokens.accessToken),
+      listBusinessCatalog(session.tokens.accessToken).catch((): BusinessCatalogListResponse => ({ items: [] }))
+    ])
+      .then(([documents, catalogItems]) => {
+        setRecentDocuments(documents);
+        setCatalog(catalogItems);
+      })
+      .catch(() => {
+        // History and catalog are convenience data for faster sending.
+      });
+  }, [session]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const name = params.get("customerName");
+    const phone = params.get("customerPhone");
+    if (name) setCustomerName(name);
+    if (phone) setCustomerPhone(phone);
+  }, []);
 
   const total = useMemo(
     () => items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
     [items]
   );
+  const recentDocumentGroups = useMemo(
+    () => groupBusinessDocuments(recentDocuments.documents),
+    [recentDocuments.documents]
+  );
   const paid = Number(amountPaid) || 0;
   const outstanding = Math.max(0, total - paid);
   const isPartial = paid > 0 && paid < total;
   const isReceipt = docType === "RECEIPT";
+  const hasInvoiceBalance = !isReceipt && total > 0 && outstanding > 0;
   const docLabel = isReceipt ? "receipt" : "invoice";
 
   function onSelectDocType(type: DocType) {
@@ -63,6 +104,7 @@ export default function SendInvoicePage() {
   function setupTradeCredit() {
     const params = new URLSearchParams({
       action: "propose",
+      prefillName: customerName,
       prefillPhone: customerPhone,
       prefillAmount: String(outstanding),
       prefillDesc: `Balance on ${invoiceNumber || docLabel} — ${items.map((i) => i.description).filter(Boolean).join(", ") || "goods supplied"}`,
@@ -105,6 +147,36 @@ export default function SendInvoicePage() {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
+  function updateItemDescription(id: string, description: string) {
+    const catalogItem = catalog.items.find((item) => item.name.toLowerCase() === description.trim().toLowerCase());
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              description,
+              amount: catalogItem?.unitPrice && !item.amount ? String(catalogItem.unitPrice) : item.amount
+            }
+          : item
+      )
+    );
+  }
+
+  function duplicateDocument(document: PublicBusinessDocument) {
+    setDocType(document.kind);
+    setCustomerName(document.customerName);
+    setCustomerPhone(document.customerPhone ?? "");
+    setItems(
+      document.items.length
+        ? document.items.map((item) => newItem(item.description, item.unitCost ?? ""))
+        : [newItem("Document total", String(document.totalSold))]
+    );
+    setAmountPaid(document.amountPaid > 0 ? String(document.amountPaid) : "");
+    setInvoiceNumber(`${document.kind === "RECEIPT" ? "RCP" : "INV"}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
+    setNote(document.kind === "RECEIPT" ? "Thank you for your payment." : "Kindly make payment on or before the due date.");
+    setSelectedGroup(null);
+  }
+
   const waNumber = toWhatsAppNumber(customerPhone);
   const messageLines = [
     `*${isReceipt ? "Receipt" : "Invoice"} from ${businessName || "our business"}*`,
@@ -123,6 +195,38 @@ export default function SendInvoicePage() {
   ].filter((line) => line !== "");
   const waLink = `https://wa.me/${waNumber}?text=${encodeURIComponent(messageLines.join("\n"))}`;
   const canSend = waNumber.length >= 11 && total > 0;
+
+  // Fire-and-forget paper trail: recording the send (and the customer capture
+  // the server does with it) must never block the actual send.
+  function recordSend(channel: "PDF" | "WHATSAPP") {
+    if (!session || customerName.trim().length < 2 || total <= 0) {
+      return;
+    }
+    recordDocument(session.tokens.accessToken, {
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim() || undefined,
+      items: items
+        .filter((item) => item.description)
+        .map((item) => ({ description: item.description, quantity: "1", unitCost: item.amount })),
+      totalSold: total,
+      amountPaid: paid,
+      channel,
+      fromScan: scanned
+    })
+      .then(() =>
+        Promise.all([
+          listDocuments(session.tokens.accessToken),
+          listBusinessCatalog(session.tokens.accessToken)
+        ])
+      )
+      .then(([documents, catalogItems]) => {
+        setRecentDocuments(documents);
+        setCatalog(catalogItems);
+      })
+      .catch(() => {
+        // Best-effort.
+      });
+  }
 
   if (accountType !== "BUSINESS") {
     return (
@@ -262,7 +366,8 @@ export default function SendInvoicePage() {
               {items.map((item) => (
                 <div className="invoice-item-row" key={item.id}>
                   <input
-                    onChange={(e) => updateItem(item.id, { description: e.target.value })}
+                    list="business-catalog-items"
+                    onChange={(e) => updateItemDescription(item.id, e.target.value)}
                     placeholder="Description"
                     value={item.description}
                   />
@@ -286,6 +391,13 @@ export default function SendInvoicePage() {
               <button className="invoice-add-item" onClick={() => setItems((c) => [...c, newItem()])} type="button">
                 + Add item
               </button>
+              <datalist id="business-catalog-items">
+                {catalog.items.map((catalogItem) => (
+                  <option key={catalogItem.id} value={catalogItem.name}>
+                    {catalogItem.unitPrice ? `NGN ${catalogItem.unitPrice.toLocaleString()}` : "Saved item"}
+                  </option>
+                ))}
+              </datalist>
             </div>
 
             <label className="invoice-field">
@@ -294,11 +406,11 @@ export default function SendInvoicePage() {
             </label>
           </div>
 
-          {isPartial ? (
+          {hasInvoiceBalance ? (
             <div className="invoice-partial-card">
               <div className="invoice-partial-head">
                 <span aria-hidden="true">⚠</span>
-                <strong>Partial payment detected</strong>
+                <strong>{isPartial ? "Partial payment detected" : "Unpaid invoice detected"}</strong>
               </div>
               <p>
                 Customer paid ₦{paid.toLocaleString()} of ₦{total.toLocaleString()}. ₦{outstanding.toLocaleString()} is
@@ -366,13 +478,40 @@ export default function SendInvoicePage() {
               aria-disabled={!canSend}
               className={`pp-pill-button primary invoice-send-btn${canSend ? "" : " is-disabled"}`}
               href={canSend ? waLink : undefined}
-              onClick={(e) => { if (!canSend) e.preventDefault(); }}
+              onClick={(e) => {
+                if (!canSend) {
+                  e.preventDefault();
+                  return;
+                }
+                recordSend("WHATSAPP");
+                // An unpaid/partial invoice is really a credit sale: after the
+                // invoice goes out on WhatsApp (new tab), take the supplier
+                // straight into the prefilled trade agreement. Fully-paid
+                // invoices just show the receipt success modal.
+                if (hasInvoiceBalance) {
+                  setupTradeCredit();
+                } else {
+                  setSentDocumentChannel("WHATSAPP");
+                }
+              }}
               rel="noopener noreferrer"
               target="_blank"
             >
               <span aria-hidden="true">🟢</span> Send via WhatsApp
             </a>
-            <button className="pp-pill-button ghost" onClick={() => window.print()} type="button">
+            <button
+              className="pp-pill-button ghost"
+              onClick={() => {
+                recordSend("PDF");
+                window.print();
+                if (hasInvoiceBalance) {
+                  setupTradeCredit();
+                } else {
+                  setSentDocumentChannel("PDF");
+                }
+              }}
+              type="button"
+            >
               Print / Save PDF
             </button>
           </div>
@@ -387,7 +526,7 @@ export default function SendInvoicePage() {
           )}
           <p className="invoice-fineprint">
             Delivery is via WhatsApp link — no {docLabel} data leaves your device except the message you send.
-            {isPartial ? (
+            {hasInvoiceBalance ? (
               <button className="invoice-fineprint-link" onClick={setupTradeCredit} type="button">
                 Turn the ₦{outstanding.toLocaleString()} balance into trade credit →
               </button>
@@ -399,6 +538,113 @@ export default function SendInvoicePage() {
           </p>
         </div>
       </div>
+
+      {recentDocumentGroups.length > 0 ? (
+        <div className="pp-section" style={{ marginTop: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <h2 className="pp-section-title" style={{ margin: 0 }}>Recent documents</h2>
+            <Link href="/documents" style={{ color: "var(--primary)", fontWeight: 700, fontSize: 14 }}>
+              View all →
+            </Link>
+          </div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {recentDocumentGroups.slice(0, 5).map((group) => {
+              const doc = group.document;
+              const channels = [...new Set(group.deliveries.map((delivery) => delivery.channel))]
+                .map((channel) => (channel === "WHATSAPP" ? "WhatsApp" : "PDF"))
+                .join(" + ");
+              return (
+              <button
+                aria-label={`Review ${doc.kind === "INVOICE" ? "invoice" : "receipt"} sent to ${doc.customerName}`}
+                className="document-row-button"
+                key={group.id}
+                onClick={() => setSelectedGroup(group)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "10px 14px",
+                  borderRadius: 12
+                }}
+                type="button"
+              >
+                <span style={{ fontSize: 18 }}>{doc.kind === "INVOICE" ? "📄" : "🧾"}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <strong style={{ display: "block", fontSize: 13 }}>{doc.customerName}</strong>
+                  <small style={{ color: "var(--on-surface-variant)" }}>
+                    {new Date(group.firstSentAt).toLocaleDateString()} · {channels}
+                    {group.deliveries.length > 1 ? ` · ${group.deliveries.length} sends` : ""}
+                  </small>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <strong style={{ display: "block", fontSize: 13 }}>₦{doc.totalSold.toLocaleString()}</strong>
+                  {doc.balance > 0 ? (
+                    <small style={{ color: "var(--danger, #c8322c)", fontWeight: 700 }}>
+                      ₦{doc.balance.toLocaleString()} owing
+                    </small>
+                  ) : (
+                    <small style={{ color: "var(--primary, #003087)", fontWeight: 700 }}>Paid in full</small>
+                  )}
+                </div>
+              </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      <DocumentReviewModal
+        deliveries={selectedGroup?.deliveries}
+        document={selectedGroup?.document ?? null}
+        onClose={() => setSelectedGroup(null)}
+        onDuplicate={duplicateDocument}
+      />
+      {sentDocumentChannel ? (
+        <div className="success-modal-backdrop" role="presentation">
+          <section aria-modal="true" className="trade-success-panel success-modal-card" role="dialog">
+            <div className="trade-success-mark">✓</div>
+            <div className="trade-success-copy">
+              <span className="trade-card-kicker">{docLabel} ready</span>
+              <h2>{isReceipt ? "Receipt completed" : "Invoice completed"}</h2>
+              <p>
+                The {docLabel} is ready. You can preview or save it as PDF, send it on WhatsApp, or create a trade
+                agreement when there is an outstanding balance.
+              </p>
+            </div>
+            <div className="trade-success-grid">
+              <div>
+                <span>Customer</span>
+                <strong>{customerName || "Customer"}</strong>
+              </div>
+              <div>
+                <span>Total</span>
+                <strong>NGN {total.toLocaleString()}</strong>
+              </div>
+              <div>
+                <span>Status</span>
+                <strong>{hasInvoiceBalance ? `NGN ${outstanding.toLocaleString()} owing` : "Paid in full"}</strong>
+              </div>
+            </div>
+            <div className="trade-success-actions">
+              <button className="pp-pill-button primary" onClick={() => window.print()} type="button">
+                Preview / save PDF
+              </button>
+              {canSend ? (
+                <a className="pp-pill-button primary" href={waLink} rel="noopener noreferrer" target="_blank">
+                  Send WhatsApp message
+                </a>
+              ) : null}
+              {hasInvoiceBalance ? (
+                <button className="pp-pill-button primary" onClick={setupTradeCredit} type="button">
+                  Create trade agreement
+                </button>
+              ) : null}
+              <button className="pp-pill-button" onClick={() => setSentDocumentChannel(null)} type="button">
+                Close
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

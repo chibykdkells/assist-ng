@@ -4,6 +4,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSafeAreaInsets, SafeAreaProvider } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 import {
   ActivityIndicator,
   Dimensions,
@@ -88,6 +89,7 @@ import type {
   WalletWithdrawResponse,
   UserRole
 } from "@assist/shared";
+import { atsEventLabel, atsEventPoints } from "@assist/shared";
 import {
   MobileOverflowMenu,
   MobileTabBar,
@@ -1842,7 +1844,7 @@ function AppContent() {
 
               {mobileTab === "trust" ? (
                 <>
-                  <ScoreCard score={assistScore} />
+                  <ScoreCard score={assistScore} isBusiness={session.user.role === "GROUP_ADMIN"} />
                   <VerificationChecklist
                     bankLinked={Boolean(verificationStatus?.verification?.financialProfileVerified)}
                     emailVerified={session.user.emailVerified}
@@ -4208,12 +4210,12 @@ const TRUST_EXPLAINER_SECTIONS: { id: string; title: string; body: string }[] = 
   {
     id: "what",
     title: "What is the Assist Trust Score?",
-    body: "Your ATS is a 0–100 number that reflects how reliably you participate in financial commitments on ASSIST — repaying loans on time, contributing to groups, completing identity checks, and earning the trust of people you transact with. It is a portable reputation you build yourself.",
+    body: "Your ATS is a 0–1000 score that reflects how reliably you participate in financial commitments on ASSIST — repaying loans on time, contributing to groups, completing identity checks, and earning the trust of people you transact with. It is a portable reputation you build yourself.",
   },
   {
     id: "how",
     title: "How is it calculated?",
-    body: "Identity Trust (up to 20) from verification tiers. Contribution Reliability (up to 35) from on-time payments and repayments. Community Trust (up to 15) from vouching and visible track record. Plus a confidence rating that reflects how much activity we have observed.",
+    body: "The score combines identity verification, repayment reliability, community trust, account tenure, activity depth, and linked financial signals. A confidence rating shows how much real activity we have observed.",
   },
   {
     id: "increase",
@@ -4340,8 +4342,8 @@ function BusinessDashboardCard({
   bankLinked: boolean;
   onLinkBank: () => void;
 }) {
-  const score = assistScore?.score.score ?? 75;
-  const tier = score >= 75 ? 2 : 1;
+  const score = assistScore?.score.score ?? 300;
+  const tier = score >= 600 ? 2 : 1;
   const debtors = groupIntoDebtors(agreements, userId);
   const overdueTotal = debtors.reduce((total, debtor) => total + debtor.overdueAmount, 0);
 
@@ -4448,9 +4450,9 @@ function BusinessDashboardCard({
           <Text style={styles.cardKicker}>Trust score</Text>
           <Text style={styles.businessChip}>Level {tier}</Text>
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${Math.max(10, Math.min(100, score))}%` }]} />
+            <View style={[styles.progressFill, { width: `${Math.max(8, Math.min(100, (score / 1000) * 100))}%` }]} />
           </View>
-          <Text style={styles.emptyText}>{score} out of 100</Text>
+          <Text style={styles.emptyText}>{score} Trust Score points</Text>
         </View>
       </View>
     </View>
@@ -5166,6 +5168,12 @@ function GroupWorkspace({
   const myVoteOnOpen = voteProposal?.votes.find((vote) => vote.userId === currentUserId) ?? null;
   const pendingRequests = groupDetail.joinRequests.filter((request) => request.status === "PENDING");
   const otherMembers = groupDetail.members.filter((member) => member.userId !== currentUserId);
+  // A payout-order vote may only reorder members who are NOT yet locked to a
+  // cycle — the API rejects a proposed order that isn't a permutation of these
+  // remaining members. Mirror that here so the vote actually gets created
+  // (otherwise it 400s and members never see a vote).
+  const lockedRecipientIds = new Set(cycles.map((cycle) => cycle.recipientUserId));
+  const reorderableMembers = groupDetail.members.filter((member) => !lockedRecipientIds.has(member.userId));
   const myPayment = currentCycle?.payments.find((payment) => payment.userId === currentUserId) ?? null;
   const canPayNow =
     Boolean(currentCycle) &&
@@ -5434,14 +5442,16 @@ function GroupWorkspace({
 
           {/* Start a vote */}
           <Text style={[styles.workspaceMini, { marginTop: 12 }]}>Start a vote</Text>
-          {otherMembers.length ? (
+          {group.status !== "ACTIVE" ? (
+            <Text style={styles.workspaceHint}>Votes open once the group has started its cycles.</Text>
+          ) : otherMembers.length ? (
             <>
               <View style={styles.voteButtonRow}>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
                     setVoteMode(voteMode === "order" ? "none" : "order");
-                    setPayoutOrder(groupDetail.members);
+                    setPayoutOrder(reorderableMembers);
                   }}
                   style={[styles.workspaceChoice, voteMode === "order" && styles.workspaceChoiceActive]}
                 >
@@ -5488,9 +5498,18 @@ function GroupWorkspace({
                 </View>
               ) : null}
 
-              {voteMode === "order" ? (
+              {voteMode === "order" && payoutOrder.length < 2 ? (
                 <View style={styles.workspaceAdminForm}>
-                  <Text style={styles.workspaceRowSub}>Set the order members collect their payout, then start the vote.</Text>
+                  <Text style={styles.workspaceRowSub}>
+                    A payout-order vote can only reorder members who haven't been assigned a payout yet. There aren't
+                    enough of them left to reorder right now.
+                  </Text>
+                </View>
+              ) : null}
+
+              {voteMode === "order" && payoutOrder.length >= 2 ? (
+                <View style={styles.workspaceAdminForm}>
+                  <Text style={styles.workspaceRowSub}>Set the order the remaining members collect their payout, then start the vote.</Text>
                   {payoutOrder.map((member, index) => (
                     <View key={member.id} style={styles.workspaceOrderRow}>
                       <Text style={styles.workspaceOrderNum}>{index + 1}</Text>
@@ -5822,32 +5841,41 @@ function P2PLoansCard({
         </View>
       </View>
 
-      {/* Filter pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.lendingFilters}
-        contentContainerStyle={styles.lendingFiltersContent}
-      >
-        {(
-          [
-            ["all", "All"],
-            ["active", "Active"],
-          ] as const
-        ).map(([key, label]) => {
-          const active = filter === key;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              key={key}
-              onPress={() => setFilter(key)}
-              style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
-            >
-              <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <View style={styles.tradeCreditListToolbar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tradeCreditToolbarFilters}
+          contentContainerStyle={styles.lendingFiltersContent}
+        >
+          {(
+            [
+              ["all", "All"],
+              ["active", "Active"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = filter === key;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={key}
+                onPress={() => setFilter(key)}
+                style={[styles.lendingFilterPill, active && styles.lendingFilterPillActive]}
+              >
+                <Text style={[styles.lendingFilterPillText, active && styles.lendingFilterPillTextActive]}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setProposeOpen(true)}
+          style={styles.tradeCreditCreateButton}
+        >
+          <Text style={styles.tradeCreditCreateButtonIcon}>+</Text>
+          <Text style={styles.tradeCreditCreateButtonText}>Lending agreement</Text>
+        </Pressable>
+      </View>
 
       {/* Agreements list */}
       {filtered.length === 0 ? (
@@ -5860,7 +5888,7 @@ function P2PLoansCard({
           </Text>
           <Text style={styles.lendingEmptyBody}>
             {agreements.length === 0
-              ? "Propose your first lending agreement below to get started."
+              ? "Use the button above to propose your first lending agreement."
               : "Try another filter above."}
           </Text>
         </View>
@@ -6070,67 +6098,72 @@ function P2PLoansCard({
         </View>
       </Modal>
 
-      {/* Propose CTA / form */}
-      {!proposeOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setProposeOpen(true)}
-          style={[styles.primaryButton, { marginTop: 16 }]}
-        >
-          <Text style={styles.primaryButtonText}>+ Propose a lending agreement</Text>
-        </Pressable>
-      ) : (
-        <View style={[styles.card, { marginTop: 16 }]}>
-          <View style={styles.cardHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardKicker}>Propose a lending agreement</Text>
-              <Text style={styles.cardTitle}>New agreement</Text>
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setProposeOpen(false)}
+        transparent
+        visible={proposeOpen}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.tradeCreateModalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setProposeOpen(false)} />
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={styles.tradeCreateModalSheet}
+            contentContainerStyle={styles.tradeCreateModalContent}
+          >
+            <View style={styles.tradeCreateMobileCard}>
+              <View style={styles.cardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.tradeCreateKicker}>New agreement</Text>
+                  <Text style={styles.tradeCreateTitle}>Create lending agreement</Text>
+                </View>
+                <Pressable accessibilityRole="button" onPress={() => setProposeOpen(false)} style={styles.walletActionClose}>
+                  <Text style={styles.walletActionCloseText}>✕</Text>
+                </Pressable>
+              </View>
+              <Field keyboardType="email-address" label="Borrower email (optional)" onChangeText={setBorrowerEmail} value={borrowerEmail} />
+              <Field label="Borrower name (for phone invite)" onChangeText={setBorrowerName} value={borrowerName} />
+              <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
+              <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
+              <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+              <Field label="Purpose (optional)" onChangeText={setPurpose} value={purpose} />
+              <Field
+                keyboardType="phone-pad"
+                label="Borrower phone (optional)"
+                onChangeText={setBorrowerPhone}
+                value={borrowerPhone}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled || !borrowerPhone.trim()}
+                onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
+                style={[
+                  styles.preferenceButton,
+                  borrowerWhatsappOptIn && styles.preferenceButtonActive,
+                  (disabled || !borrowerPhone.trim()) && styles.buttonDisabled,
+                ]}
+              >
+                <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
+                  {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
+                </Text>
+                <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={onSubmitPropose}
+                style={[styles.primaryButton, disabled && styles.buttonDisabled]}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color="#ffffff" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Generate agreement</Text>
+                )}
+              </Pressable>
             </View>
-            <Pressable accessibilityRole="button" onPress={() => setProposeOpen(false)} style={styles.walletActionClose}>
-              <Text style={styles.walletActionCloseText}>✕</Text>
-            </Pressable>
-          </View>
-          <Field keyboardType="email-address" label="Borrower email (optional)" onChangeText={setBorrowerEmail} value={borrowerEmail} />
-          <Field label="Borrower name (for phone invite)" onChangeText={setBorrowerName} value={borrowerName} />
-          <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
-          <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
-          <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
-          <Field label="Purpose (optional)" onChangeText={setPurpose} value={purpose} />
-          <Field
-            keyboardType="phone-pad"
-            label="Borrower phone (optional)"
-            onChangeText={setBorrowerPhone}
-            value={borrowerPhone}
-          />
-          <Pressable
-            accessibilityRole="button"
-            disabled={disabled || !borrowerPhone.trim()}
-            onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
-            style={[
-              styles.preferenceButton,
-              borrowerWhatsappOptIn && styles.preferenceButtonActive,
-              (disabled || !borrowerPhone.trim()) && styles.buttonDisabled,
-            ]}
-          >
-            <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
-              {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
-            </Text>
-            <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={disabled}
-            onPress={onSubmitPropose}
-            style={[styles.primaryButton, disabled && styles.buttonDisabled]}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text style={styles.primaryButtonText}>Propose agreement</Text>
-            )}
-          </Pressable>
-        </View>
-      )}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -6777,16 +6810,53 @@ const verificationTierCopy: Record<string, { label: string; description: string 
 };
 const verificationTierOrder = ["LEVEL_0", "LEVEL_1", "LEVEL_2", "LEVEL_3"];
 
-/**
- * Structure follows the Stitch "ATS Trust Profile" screen from the
- * "Assist Financial Trust Infrastructure" project: hero score callout,
- * a primary-colored breakdown bento, a privacy assurance note, and a
- * verification-tier checklist. The literal circular conic-gradient gauge
- * from that screen was swapped for a plain circular badge — no SVG/chart
- * library is installed in this app, and introducing one was out of scope
- * for this pass (content/structure only, no new dependencies).
- */
-function ScoreCard({ score }: { score: AssistScoreResponse | null }) {
+// Trust Score v2 tier identity (0–1000).
+const trustTierMeta: Record<string, { emoji: string; color: string }> = {
+  BUILDING: { emoji: "🌱", color: "#4f9a6c" },
+  TRUSTED: { emoji: "🤝", color: "#2b8cb0" },
+  RELIABLE: { emoji: "⭐", color: "#2f6fd0" },
+  PILLAR: { emoji: "🏛️", color: "#5b54cc" },
+  GUARDIAN: { emoji: "👑", color: "#bf9834" }
+};
+
+// 270° arc gauge (0–1000) drawn with react-native-svg — a background track plus
+// a coloured progress arc in the current tier's colour, with the score at the
+// centre.
+function TrustGauge({ score, color }: { score: number; color: string }) {
+  const size = 208;
+  const stroke = 16;
+  const r = size / 2 - stroke / 2 - 6;
+  const cx = size / 2;
+  const cy = size / 2;
+  const LO = 250;
+  const HI = 1000;
+  const START = -135;
+  const SWEEP = 270;
+  const angle = (v: number) => START + ((Math.max(LO, Math.min(HI, v)) - LO) / (HI - LO)) * SWEEP;
+  const point = (a: number): [number, number] => {
+    const rad = (a * Math.PI) / 180;
+    return [cx + r * Math.sin(rad), cy - r * Math.cos(rad)];
+  };
+  const arc = (a0: number, a1: number) => {
+    const [x0, y0] = point(a0);
+    const [x1, y1] = point(a1);
+    const large = a1 - a0 > 180 ? 1 : 0;
+    return `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1}`;
+  };
+  const valueAngle = Math.max(angle(LO) + 0.01, angle(score));
+  return (
+    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Path d={arc(angle(LO), angle(HI))} stroke={theme.surfaceContainerLow} strokeWidth={stroke} strokeLinecap="round" fill="none" />
+        <Path d={arc(angle(LO), valueAngle)} stroke={color} strokeWidth={stroke} strokeLinecap="round" fill="none" />
+      </Svg>
+      <Text style={styles.gaugeScore}>{score}</Text>
+      <Text style={styles.gaugeUnit}>/ 1000</Text>
+    </View>
+  );
+}
+
+function ScoreCard({ score, isBusiness = false }: { score: AssistScoreResponse | null; isBusiness?: boolean }) {
   if (!score) {
     return (
       <View style={styles.scoreCard}>
@@ -6798,45 +6868,51 @@ function ScoreCard({ score }: { score: AssistScoreResponse | null }) {
 
   const { components } = score.score;
   const currentTierIndex = verificationTierOrder.indexOf(score.score.verificationLevel);
+  const tierMeta = trustTierMeta[score.score.tier.key] ?? { emoji: "🌱", color: theme.primary };
   const breakdown = [
-    { label: "Identity", value: components.identityTrust, max: 20 },
-    { label: "Reliability", value: components.contributionReliability, max: 35 },
-    { label: "Community", value: components.communityTrust, max: 15 }
+    { label: "Account & ID", value: components.identityWallet, max: 150 },
+    { label: isBusiness ? "Trade & repayments" : "Paying on time", value: components.contributionReliability, max: 320 },
+    { label: "Trusted by others", value: components.communityTrust, max: 110 },
+    { label: "Time & activity", value: components.tenureDepth, max: 70 },
+    { label: "Bank link", value: components.financialStability, max: 50 }
   ];
 
   return (
     <View style={styles.scoreCard}>
       <View style={styles.trustHero}>
-        <View style={styles.trustTierBadgeRow}>
-          <View style={styles.trustTierDot} />
-          <Text style={styles.trustTierLabel}>{verificationTierCopy[score.score.verificationLevel]?.label ?? "Registered"}</Text>
+        <Text style={styles.trustHeroCaption}>Trust Score</Text>
+        <TrustGauge score={score.score.score} color={tierMeta.color} />
+        <View style={[styles.tierPill, { backgroundColor: tierMeta.color }]}>
+          <Text style={styles.tierPillText}>
+            {tierMeta.emoji} {score.score.tier.name}
+          </Text>
         </View>
-        <View style={styles.trustGaugeCircle}>
-          <Text style={styles.trustGaugeValue}>{score.score.score}</Text>
-          <Text style={styles.trustGaugeUnit}>/ 100</Text>
-        </View>
-        <Text style={styles.trustGaugeCaption}>Trust Score</Text>
-        <View style={styles.confidencePill}>
-          <Text style={styles.confidenceText}>{score.score.confidence} confidence</Text>
-        </View>
+        <Text style={styles.nextTierText}>
+          {score.score.nextTier
+            ? `${score.score.pointsToNextTier} pts to ${score.score.nextTier.name}`
+            : "Top tier reached 🎉"}
+        </Text>
       </View>
 
-      <View style={styles.trustBreakdownCard}>
-        <Text style={styles.trustBreakdownTitle}>ATS Breakdown</Text>
-        <View style={styles.trustBreakdownGrid}>
-          {breakdown.map((item) => {
-            const percent = Math.max(0, Math.min(100, (item.value / item.max) * 100));
-            return (
-              <View key={item.label} style={styles.trustBreakdownItem}>
-                <Text style={styles.trustBreakdownLabel}>{item.label}</Text>
-                <Text style={styles.trustBreakdownValue}>{item.value}</Text>
-                <View style={styles.trustBreakdownTrack}>
-                  <View style={[styles.trustBreakdownFill, { width: `${percent}%` }]} />
-                </View>
+      <View style={styles.breakdownCard}>
+        <Text style={styles.breakdownHeading}>Score breakdown</Text>
+        {breakdown.map((item) => {
+          const percent = Math.max(0, Math.min(100, (item.value / item.max) * 100));
+          return (
+            <View key={item.label} style={styles.breakdownRow}>
+              <View style={styles.breakdownRowHead}>
+                <Text style={styles.breakdownRowLabel}>{item.label}</Text>
+                <Text style={styles.breakdownRowValue}>
+                  {item.value}
+                  <Text style={styles.breakdownRowMax}> / {item.max}</Text>
+                </Text>
               </View>
-            );
-          })}
-        </View>
+              <View style={styles.breakdownRowTrack}>
+                <View style={[styles.breakdownRowFill, { width: `${percent}%`, backgroundColor: tierMeta.color }]} />
+              </View>
+            </View>
+          );
+        })}
       </View>
 
       <View style={styles.privacyCard}>
@@ -6887,8 +6963,13 @@ function ScoreCard({ score }: { score: AssistScoreResponse | null }) {
       <View style={styles.eventStrip}>
         {score.events.slice(0, 3).map((event) => (
           <View key={event.id} style={styles.eventPill}>
-            <Text style={styles.eventType}>{event.eventType}</Text>
-            <Text style={styles.eventPoints}>{event.points > 0 ? `+${event.points}` : event.points}</Text>
+            <Text style={styles.eventType}>{atsEventLabel(event.eventType)}</Text>
+            <Text style={styles.eventPoints}>
+              {(() => {
+                const pts = atsEventPoints(event.eventType, event.points);
+                return pts > 0 ? `+${pts}` : pts;
+              })()}
+            </Text>
           </View>
         ))}
       </View>
@@ -7402,7 +7483,10 @@ function describeEnforcementMode(mode: string) {
   }
 }
 
-function describeTransaction(transaction: { type: string; providerReference: string | null }) {
+function describeTransaction(transaction: { type: string; label?: string; providerReference: string | null }) {
+  if (transaction.label) {
+    return transaction.label;
+  }
   const reference = transaction.providerReference ?? "";
   if (reference.startsWith("mock-deposit")) {
     return "Deposit";
@@ -7416,7 +7500,13 @@ function describeTransaction(transaction: { type: string; providerReference: str
   if (reference.startsWith("mock-recovery")) {
     return "Recovery debit";
   }
-  return transaction.type === "CREDIT" ? "Credit" : "Contribution";
+  if (reference.startsWith("p2p-loan")) {
+    return transaction.type === "CREDIT" ? "Lending payback received" : "Lending payback";
+  }
+  if (reference.startsWith("trade-credit")) {
+    return transaction.type === "CREDIT" ? "Trade credit payment received" : "Trade credit payback";
+  }
+  return transaction.type === "CREDIT" ? "Credit" : "Debit";
 }
 
 function statusPillStyle(status: string) {
@@ -10832,8 +10922,92 @@ const styles = StyleSheet.create({
   },
   trustHero: {
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     paddingVertical: 8
+  },
+  trustHeroCaption: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 1.2
+  },
+  gaugeScore: {
+    color: theme.onSurface,
+    fontSize: 54,
+    fontWeight: "900",
+    letterSpacing: -1
+  },
+  gaugeUnit: {
+    color: theme.onSurfaceVariant,
+    fontSize: 14,
+    fontWeight: "800",
+    marginTop: -2
+  },
+  tierPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginTop: -4
+  },
+  tierPillText: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "900"
+  },
+  nextTierText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  breakdownCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    gap: 14
+  },
+  breakdownHeading: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "900"
+  },
+  breakdownRow: {
+    gap: 6
+  },
+  breakdownRowHead: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between"
+  },
+  breakdownRowLabel: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "700",
+    flex: 1
+  },
+  breakdownRowValue: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "900"
+  },
+  breakdownRowMax: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  breakdownRowTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: theme.surfaceContainerLow,
+    overflow: "hidden"
+  },
+  breakdownRowFill: {
+    height: "100%",
+    borderRadius: 999
   },
   trustTierBadgeRow: {
     flexDirection: "row",

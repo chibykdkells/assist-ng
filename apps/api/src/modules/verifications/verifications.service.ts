@@ -1,5 +1,9 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { IdentityVerificationDto } from "./dto/identity-verification.dto";
+import {
+  IDENTITY_PROVIDER_ADAPTER,
+  type IdentityProviderAdapter
+} from "./identity-provider.adapter";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -7,7 +11,9 @@ import { PrismaService } from "../prisma/prisma.service";
 export class VerificationsService {
   constructor(
     private readonly auditService: AuditService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Inject(IDENTITY_PROVIDER_ADAPTER)
+    private readonly identityProvider: IdentityProviderAdapter
   ) {}
 
   async getMine(userId: string) {
@@ -33,6 +39,13 @@ export class VerificationsService {
     });
     if (!wallet) {
       throw new BadRequestException("Create a wallet before identity verification.");
+    }
+
+    // Run the check through the identity provider (mock in dev, Mono in
+    // production). A failed match never marks the user verified.
+    const lookup = await this.identityProvider.verifyIdentity({ nin: dto.nin, bvn: dto.bvn });
+    if (!lookup.verified) {
+      throw new BadRequestException("We could not verify your identity. Check your NIN and BVN and try again.");
     }
 
     const verifiedAt = new Date();
@@ -63,6 +76,9 @@ export class VerificationsService {
       targetType: "UserVerification",
       targetId: verification.id,
       metadata: {
+        // Provider reference is retained for audit; raw NIN/BVN never are.
+        provider: lookup.provider,
+        providerReference: lookup.reference,
         storedSensitiveData: {
           nin: false,
           bvn: false

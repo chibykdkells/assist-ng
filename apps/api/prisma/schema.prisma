@@ -10,8 +10,17 @@ datasource db {
 enum UserRole {
   INDIVIDUAL_USER
   GROUP_ADMIN
+  BUSINESS_STAFF
   COOPERATIVE_ADMIN
   PLATFORM_ADMIN
+}
+
+// A branch staff member's authority within their branch. MANAGER runs the
+// branch (issue trade credit, manage customers/catalog, see branch reports);
+// CASHIER records day-to-day sales and invoices only.
+enum BusinessStaffRole {
+  MANAGER
+  CASHIER
 }
 
 enum VerificationLevel {
@@ -314,6 +323,8 @@ enum AuditAction {
   TRADE_CREDIT_AGREEMENT_COMPLETED
   TRADE_CREDIT_AGREEMENT_DEFAULTED
   TRADE_CREDIT_REMINDER_SENT
+  BUSINESS_BRANCH_CREATED
+  BUSINESS_STAFF_CREATED
 }
 
 enum RecoveryAttemptStatus {
@@ -368,6 +379,9 @@ model User {
   businessProfile   BusinessProfile?
   businessDocuments BusinessDocument[]
   businessCatalogItems BusinessCatalogItem[]
+  ownedBranches     BusinessBranch[]    @relation("OwnedBranches")
+  employedStaff     BusinessStaff[]     @relation("BusinessStaffOfOwner")
+  staffMembership   BusinessStaff?      @relation("BusinessStaffAccount")
   notifications Notification[]
   notificationPreference NotificationPreference?
   createdNotificationTemplateVersions NotificationTemplateVersion[] @relation("CreatedNotificationTemplateVersions")
@@ -836,7 +850,7 @@ model GovernanceVote {
 model AssistScore {
   id                            String        @id @default(cuid())
   userId                        String        @unique
-  score                         Int           @default(50)
+  score                         Int           @default(300)
   confidence                    AtsConfidence @default(LOW)
   identityTrustScore            Int           @default(0)
   financialStabilityScore       Int           @default(0)
@@ -989,6 +1003,7 @@ enum TradeCreditAgreementType {
 model TradeCreditAgreement {
   id               String                     @id @default(cuid())
   supplierId       String
+  branchId         String?
   buyerId          String
   goodsDescription String
   creditAmount     Decimal                    @db.Decimal(14, 2)
@@ -1025,6 +1040,7 @@ model TradeCreditAgreement {
   repayments       TradeCreditRepayment[]
 
   @@index([supplierId])
+  @@index([branchId])
   @@index([buyerId])
   @@index([status])
 }
@@ -1062,6 +1078,7 @@ model VerificationToken {
 model BusinessDocument {
   id            String               @id @default(cuid())
   ownerId       String
+  branchId      String?
   kind          BusinessDocumentKind
   customerName  String
   customerPhone String?
@@ -1076,6 +1093,7 @@ model BusinessDocument {
   owner         User                 @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId, createdAt])
+  @@index([branchId])
 }
 
 // A business's reusable product/service memory. It is learned from sent
@@ -1083,6 +1101,7 @@ model BusinessDocument {
 model BusinessCatalogItem {
   id             String   @id @default(cuid())
   ownerId        String
+  branchId       String?
   name           String
   normalizedName String
   unitPrice      Decimal? @db.Decimal(14, 2)
@@ -1114,12 +1133,57 @@ model BusinessProfile {
   user         User      @relation(fields: [userId], references: [id])
 }
 
+// A physical location of a business. Every business has at least one branch
+// (the auto-created primary "Main" branch); larger businesses add more. All
+// branches share the owner's single wallet — branches are an
+// organisation/reporting boundary, not a money boundary.
+model BusinessBranch {
+  id        String    @id @default(cuid())
+  ownerId   String
+  name      String
+  code      String?
+  address   String?
+  phone     String?
+  isPrimary Boolean   @default(false)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  owner     User            @relation("OwnedBranches", fields: [ownerId], references: [id])
+  staff     BusinessStaff[]
+  customers BusinessCustomer[]
+
+  @@index([ownerId])
+}
+
+// Links a staff login (a User with role BUSINESS_STAFF) to a business owner and
+// a single branch. Staff see and act only within their branch; the owner sees
+// every branch.
+model BusinessStaff {
+  id        String            @id @default(cuid())
+  ownerId   String
+  userId    String            @unique
+  branchId  String
+  role      BusinessStaffRole @default(CASHIER)
+  isActive  Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  owner     User           @relation("BusinessStaffOfOwner", fields: [ownerId], references: [id])
+  user      User           @relation("BusinessStaffAccount", fields: [userId], references: [id])
+  branch    BusinessBranch @relation(fields: [branchId], references: [id])
+
+  @@index([ownerId])
+  @@index([branchId])
+}
+
 // A business's private customer book. Filled silently from every touchpoint
 // (invoices sent, receipts scanned, trade credit issued) and manually —
 // independent of whether the customer owes anything or has an Assist account.
 model BusinessCustomer {
   id        String         @id @default(cuid())
   ownerId   String
+  branchId  String?
   name      String
   phone     String
   email     String?
@@ -1128,10 +1192,12 @@ model BusinessCustomer {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  owner     User           @relation(fields: [ownerId], references: [id])
+  owner     User            @relation(fields: [ownerId], references: [id])
+  branch    BusinessBranch? @relation(fields: [branchId], references: [id])
 
   @@unique([ownerId, phone])
   @@index([ownerId])
+  @@index([branchId])
 }
 
 model TradeCreditRepayment {

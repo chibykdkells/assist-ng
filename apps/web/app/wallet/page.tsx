@@ -12,14 +12,15 @@ import {
 } from "../lib/api";
 import { useSession } from "../lib/session";
 
-function describeTransaction(tx: { type: string; providerReference: string | null }) {
+function describeTransaction(tx: { type: string; label?: string; providerReference: string | null }) {
+  if (tx.label) return tx.label;
   const ref = tx.providerReference ?? "";
   if (ref.startsWith("mock-deposit")) return "Deposit";
   if (ref.startsWith("mock-withdrawal")) return "Withdrawal";
   if (ref.startsWith("mock-payout")) return "Payout";
   if (ref.startsWith("mock-recovery")) return "Recovery debit";
-  if (ref.startsWith("p2p-")) return tx.type === "CREDIT" ? "Lending repayment received" : "Lending disbursement";
-  if (ref.startsWith("trade-credit-")) return tx.type === "CREDIT" ? "Trade credit repaid" : "Trade credit payment";
+  if (ref.startsWith("p2p-")) return tx.type === "CREDIT" ? "Lending payback received" : "Lending payback";
+  if (ref.startsWith("trade-credit-")) return tx.type === "CREDIT" ? "Trade credit payment received" : "Trade credit payback";
   return tx.type === "CREDIT" ? "Credit" : "Debit";
 }
 

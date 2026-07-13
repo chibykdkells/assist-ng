@@ -10,6 +10,7 @@ export const theme = {
   tertiary: "#9a6400",
   tertiaryContainer: "#ffd87a",
   onTertiaryContainer: "#4d3100",
+  surface: "#f5f8fc",
   surfaceContainerLowest: "#ffffff",
   surfaceContainerLow: "#f0f5fb",
   surfaceContainer: "#e7f0fa",
@@ -37,6 +38,7 @@ export const theme = {
   neutral: "#6b7684",
   neutralContainer: "#e5e9ee",
   onNeutralContainer: "#2b323a",
+  brandOrange: "#d97757",
 
   catTransportBg: "#ffe1de",
   catTransportFg: "#c8322c",
@@ -50,4 +52,21 @@ export const theme = {
   catHealthFg: "#1f8a3f",
   catUtilitiesBg: "#ffd4b3",
   catUtilitiesFg: "#a15100"
+} as const;
+
+export const nativePage = {
+  backgroundColor: theme.surface,
+  contentPadding: 20,
+  bottomNavPadding: 96,
+  statusBarStyle: "dark" as const
 };
+
+export const nativeShadow = {
+  card: {
+    shadowColor: theme.onPrimaryContainer,
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 8,
+    elevation: 1
+  }
+} as const;

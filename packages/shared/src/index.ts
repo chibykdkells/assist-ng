@@ -1,6 +1,7 @@
 export type UserRole =
   | "INDIVIDUAL_USER"
   | "GROUP_ADMIN"
+  | "BUSINESS_STAFF"
   | "COOPERATIVE_ADMIN"
   | "PLATFORM_ADMIN";
 
@@ -56,6 +57,47 @@ export type AtsEventType =
   | "COMMUNITY_CONCERN";
 
 export type CommunitySignalType = "ENDORSEMENT" | "CONCERN";
+
+// Plain-English label for a trust-score event — shown in the "what changed
+// your score" feed. Kept simple so anyone can understand it at a glance.
+export function atsEventLabel(eventType: AtsEventType): string {
+  switch (eventType) {
+    case "ON_TIME_PAYMENT":
+      return "Paid on time";
+    case "PAID_DURING_GRACE":
+      return "Paid a little late";
+    case "DEFAULT":
+      return "Missed a payment";
+    case "RECOVERY":
+      return "Paid back after missing";
+    case "COMMUNITY_ENDORSEMENT":
+      return "Someone vouched for you";
+    case "COMMUNITY_CONCERN":
+      return "A concern was raised";
+    default:
+      return String(eventType).replace(/_/g, " ").toLowerCase();
+  }
+}
+
+// The points an event contributes under Trust Score v2. Positive behaviours are
+// re-weighted by type (so the feed matches the score even for events stored
+// before the v2 change); penalties keep their stored, enforcement-based value.
+export function atsEventPoints(eventType: AtsEventType, storedPoints: number): number {
+  switch (eventType) {
+    case "ON_TIME_PAYMENT":
+      return 12;
+    case "PAID_DURING_GRACE":
+      return 4;
+    case "RECOVERY":
+      return 8;
+    case "COMMUNITY_ENDORSEMENT":
+      return 12;
+    case "COMMUNITY_CONCERN":
+      return -30;
+    default:
+      return storedPoints;
+  }
+}
 
 export type NotificationType = "SYSTEM" | "GROUP" | "CONTRIBUTION" | "PAYOUT" | "ATS" | "GOVERNANCE";
 
@@ -213,9 +255,23 @@ export type WalletTransactionType = "DEBIT" | "CREDIT";
 
 export type WalletTransactionStatus = "PENDING" | "COMPLETED" | "FAILED";
 
+export type WalletTransactionCategory =
+  | "DEPOSIT"
+  | "WITHDRAWAL"
+  | "CONTRIBUTION"
+  | "CONTRIBUTION_RECOVERY"
+  | "CONTRIBUTION_PAYOUT"
+  | "LENDING_DISBURSEMENT"
+  | "LENDING_PAYBACK"
+  | "TRADE_CREDIT_PAYBACK"
+  | "CREDIT"
+  | "DEBIT";
+
 export type PublicWalletTransaction = {
   id: string;
   type: WalletTransactionType;
+  category: WalletTransactionCategory;
+  label: string;
   amount: number;
   currency: string;
   status: WalletTransactionStatus;
@@ -870,6 +926,17 @@ export type PublicAssistScoreEvent = {
   createdAt: string;
 };
 
+export type TrustTierKey = "BUILDING" | "TRUSTED" | "RELIABLE" | "PILLAR" | "GUARDIAN";
+
+export type TrustTier = {
+  key: TrustTierKey;
+  name: string;
+  min: number;
+  max: number;
+};
+
+// Trust Score v2 is a 0–1000 scale: base 300 + up to 700 earnable across five
+// components, hard-floored at 250 (a default dents but never traps).
 export type AssistScoreResponse = {
   score: {
     userId: string;
@@ -877,12 +944,15 @@ export type AssistScoreResponse = {
     confidence: AtsConfidence;
     verificationLevel: VerificationLevel;
     calculatedAt: string;
+    tier: TrustTier;
+    nextTier: TrustTier | null;
+    pointsToNextTier: number;
     components: {
-      identityTrust: number;
-      financialStability: number;
+      identityWallet: number;
       contributionReliability: number;
       communityTrust: number;
-      walletDiscipline: number;
+      tenureDepth: number;
+      financialStability: number;
     };
   };
   events: PublicAssistScoreEvent[];

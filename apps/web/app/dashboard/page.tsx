@@ -154,16 +154,15 @@ export default function DashboardPage() {
   })();
   const firstName = session?.user.firstName ?? "";
   const trustScore = score?.score.score ?? null;
-  const trustLow = trustScore !== null && trustScore < 40;
-  const trustHigh = trustScore !== null && trustScore >= 70;
+  const trustLow = trustScore !== null && trustScore < 450;
+  const trustHigh = trustScore !== null && trustScore >= 600;
 
   // Per-account quick-view tiles: individuals see their savings/lending
   // circle, businesses see trade surfaces, cooperatives see community tools.
   const quickTiles: { href: string; icon: string; label: string; body: string; cta: string }[] =
     accountType === "BUSINESS"
       ? [
-          { href: "/trade-credit", icon: "▤", label: "Trade Credit", body: "Supply goods on credit, scored against the buyer's ATS.", cta: "Open →" },
-          { href: "/agreements", icon: "↔", label: "Trade Agreements", body: "Propose and manage trade agreements.", cta: "Open →" },
+          { href: "/trade-credit", icon: "▤", label: "Trade Agreements", body: "Create, send, and monitor agreements for unpaid invoices, goods, and services.", cta: "Open →" },
           { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
         ]
       : accountType === "COOPERATIVE"
@@ -200,8 +199,12 @@ export default function DashboardPage() {
         <div className="alert-banner">
           <span aria-hidden="true" className="alert-banner-icon">⚠</span>
           <div className="alert-banner-body">
-            <strong>Your Trust Score is below 40</strong>
-            <p>Complete the next verification level and make contributions on time to raise it.</p>
+            <strong>You're in the Building tier</strong>
+            <p>
+              {accountType === "BUSINESS"
+                ? "Get verified and complete trade deals to climb toward Trusted."
+                : "Create your wallet and pay on time to climb toward Trusted."}
+            </p>
           </div>
           <Link className="alert-banner-action" href="/trust">View steps</Link>
         </div>
@@ -210,7 +213,10 @@ export default function DashboardPage() {
           <span aria-hidden="true" className="alert-banner-icon">✓</span>
           <div className="alert-banner-body">
             <strong>You're building strong trust</strong>
-            <p>Your ATS is {trustScore} / 100. Keep contributions on time to stay above 70.</p>
+            <p>
+              Your Trust Score is {trustScore} points.{" "}
+              {accountType === "BUSINESS" ? "Keep completing trade deals to keep climbing." : "Keep paying on time to keep climbing."}
+            </p>
           </div>
         </div>
       ) : null}
@@ -245,10 +251,12 @@ export default function DashboardPage() {
             <span className="dashboard-quick-eyebrow">Trust Score</span>
             <span className="dashboard-quick-value">
               {score ? score.score.score : "—"}
-              <small>/ 100</small>
+              <small>points</small>
             </span>
             <span className="dashboard-quick-foot">
-              {score ? `${score.score.confidence} confidence · ${score.score.verificationLevel}` : "Loading…"}
+              {score
+                ? `${score.score.tier.name}${score.score.nextTier ? ` · ${score.score.pointsToNextTier} pts to ${score.score.nextTier.name}` : " · top tier"}`
+                : "Loading…"}
             </span>
           </Link>
 
@@ -269,18 +277,21 @@ export default function DashboardPage() {
           <div className="pp-empty">No wallet activity yet.</div>
         ) : (
           <div className="pp-list">
-            {transactions.transactions.map((tx) => (
-              <div className="pp-list-row" key={tx.id}>
-                <div className="pp-list-icon">{tx.type === "CREDIT" ? "+" : "−"}</div>
-                <div className="pp-list-body">
-                  <strong>{tx.type === "CREDIT" ? "Credit" : "Debit"}</strong>
-                  <small>{new Date(tx.createdAt).toLocaleString()}</small>
+            {transactions.transactions.map((tx) => {
+              const transactionLabel = tx.label ?? (tx.type === "CREDIT" ? "Credit" : "Debit");
+              return (
+                <div className="pp-list-row" key={tx.id}>
+                  <div className="pp-list-icon">{tx.type === "CREDIT" ? "+" : "−"}</div>
+                  <div className="pp-list-body">
+                    <strong>{transactionLabel}</strong>
+                    <small>{new Date(tx.createdAt).toLocaleString()}</small>
+                  </div>
+                  <strong style={{ color: tx.type === "CREDIT" ? "var(--on-primary-container)" : "var(--on-surface)" }}>
+                    {tx.type === "CREDIT" ? "+" : "−"}₦{tx.amount.toLocaleString()}
+                  </strong>
                 </div>
-                <strong style={{ color: tx.type === "CREDIT" ? "var(--on-primary-container)" : "var(--on-surface)" }}>
-                  {tx.type === "CREDIT" ? "+" : "−"}₦{tx.amount.toLocaleString()}
-                </strong>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

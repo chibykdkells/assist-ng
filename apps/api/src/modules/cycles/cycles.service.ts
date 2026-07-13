@@ -22,9 +22,9 @@ import { ProcessPayoutDto } from "./dto/process-payout.dto";
 const LATE_FEE_AMOUNT_NGN = 100;
 
 const ENFORCEMENT_CONFIG: Record<EnforcementMode, { graceHours: number; defaultPoints: number; lateFeeAmount: number }> = {
-  LENIENT: { graceHours: 24, defaultPoints: -8, lateFeeAmount: 0 },
-  STANDARD: { graceHours: 24, defaultPoints: -15, lateFeeAmount: LATE_FEE_AMOUNT_NGN },
-  STRICT: { graceHours: 0, defaultPoints: -25, lateFeeAmount: 0 }
+  LENIENT: { graceHours: 24, defaultPoints: -20, lateFeeAmount: 0 },
+  STANDARD: { graceHours: 24, defaultPoints: -40, lateFeeAmount: LATE_FEE_AMOUNT_NGN },
+  STRICT: { graceHours: 0, defaultPoints: -60, lateFeeAmount: 0 }
 };
 
 // Recovery Framework limits per docs/06-ats-and-state-machines.md.
@@ -180,7 +180,8 @@ export class CyclesService {
       amount: paymentAmount,
       idempotencyKey: `wallet-${dto.idempotencyKey}`,
       providerReference: payment.walletTransactionId ?? undefined,
-      metadata: { cycleId, groupId: cycle.groupId, contributionPaymentId: payment.id }
+      metadata: { cycleId, groupId: cycle.groupId, contributionPaymentId: payment.id },
+      enforceBalance: true
     });
 
     const paidTotal = cycle.payments
@@ -207,8 +208,8 @@ export class CyclesService {
     const atsEvent = hasDefault
       ? { eventType: "RECOVERY" as const, points: 8 }
       : paidOnTime
-        ? { eventType: "ON_TIME_PAYMENT" as const, points: 2 }
-        : { eventType: "PAID_DURING_GRACE" as const, points: 0 };
+        ? { eventType: "ON_TIME_PAYMENT" as const, points: 12 }
+        : { eventType: "PAID_DURING_GRACE" as const, points: 4 };
     await this.assistScoreService.recordEvent({
       userId,
       groupId: cycle.groupId,
