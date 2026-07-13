@@ -3,6 +3,7 @@ import { ok } from "../../common/api-response";
 import { AuthGuard, type AuthenticatedRequest } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { BusinessContextService } from "./business-context.service";
+import { BusinessReportsService } from "./business-reports.service";
 import { BusinessService } from "./business.service";
 import { CreateBranchDto } from "./dto/create-branch.dto";
 import { CreateStaffDto } from "./dto/create-staff.dto";
@@ -12,12 +13,18 @@ import { CreateStaffDto } from "./dto/create-staff.dto";
 export class BusinessController {
   constructor(
     private readonly businessService: BusinessService,
-    private readonly businessContext: BusinessContextService
+    private readonly businessContext: BusinessContextService,
+    private readonly businessReports: BusinessReportsService
   ) {}
 
   @Get("context")
   async context(@CurrentUser() user: AuthenticatedRequest["user"]) {
     return ok({ context: await this.businessContext.resolve(user.sub) });
+  }
+
+  @Get("reports")
+  async reports(@CurrentUser() user: AuthenticatedRequest["user"]) {
+    return ok(await this.businessReports.report(user.sub));
   }
 
   @Get("branches")

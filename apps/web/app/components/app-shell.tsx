@@ -55,6 +55,7 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
         { href: "/customers", label: "Customers", icon: "C", tone: "food" },
         { href: "/documents", label: "Documents", icon: "🗂", tone: "office" },
         { href: "/trade-credit", label: "Trade Agreements", icon: "▤", tone: "utilities" },
+        { href: "/branches", label: "Branches", icon: "◫", tone: "transport" },
       ],
     },
     {

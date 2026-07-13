@@ -2273,3 +2273,106 @@ export async function recordDocument(
 
   return payload.data;
 }
+
+// ----- Multi-branch business (branches, staff, reports) -----
+
+export type BusinessBranch = {
+  id: string;
+  name: string;
+  code: string | null;
+  address: string | null;
+  phone: string | null;
+  isPrimary: boolean;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type BusinessStaffMember = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: "MANAGER" | "CASHIER";
+  isActive: boolean;
+  branchId: string;
+  branchName: string;
+  createdAt: string;
+};
+
+export type BranchReport = {
+  branchId: string;
+  branchName: string;
+  isPrimary: boolean;
+  customers: number;
+  staff: number;
+  salesTotal: number;
+  invoicesOutstanding: number;
+  creditIssuedCount: number;
+  creditIssuedAmount: number;
+  creditOutstanding: number;
+  creditOverdue: number;
+};
+
+export type BusinessReport = {
+  scope: "OWNER" | "STAFF";
+  branches: BranchReport[];
+  totals: Omit<BranchReport, "branchId" | "branchName" | "isPrimary">;
+};
+
+async function businessRequest<T>(
+  accessToken: string,
+  path: string,
+  init?: { method?: string; body?: unknown }
+): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: init?.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(init?.body ? { "Content-Type": "application/json" } : {})
+    },
+    body: init?.body ? JSON.stringify(init.body) : undefined
+  });
+  const payload = (await response.json()) as ApiEnvelope<T>;
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Request failed.");
+  }
+  if (!payload.data) {
+    throw new Error("The API returned an empty response.");
+  }
+  return payload.data;
+}
+
+export async function getBusinessReport(accessToken: string) {
+  return businessRequest<BusinessReport>(accessToken, "/business/reports");
+}
+
+export async function listBranches(accessToken: string) {
+  return businessRequest<{ branches: BusinessBranch[]; canManage: boolean }>(accessToken, "/business/branches");
+}
+
+export async function createBranch(
+  accessToken: string,
+  body: { name: string; code?: string; address?: string; phone?: string }
+) {
+  return businessRequest<{ branch: BusinessBranch }>(accessToken, "/business/branches", { method: "POST", body });
+}
+
+export async function listBusinessStaff(accessToken: string) {
+  return businessRequest<{ staff: BusinessStaffMember[] }>(accessToken, "/business/staff");
+}
+
+export async function createBusinessStaff(
+  accessToken: string,
+  body: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    password: string;
+    branchId: string;
+    role?: "MANAGER" | "CASHIER";
+  }
+) {
+  return businessRequest<{ staff: BusinessStaffMember }>(accessToken, "/business/staff", { method: "POST", body });
+}
