@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type { BusinessBranch, BusinessStaff, Prisma, User } from "@prisma/client";
 import * as bcrypt from "bcryptjs";
@@ -60,7 +61,8 @@ export class BusinessService {
         name: dto.name.trim(),
         code: dto.code?.trim() || null,
         address: dto.address?.trim() || null,
-        phone: dto.phone?.trim() || null
+        phone: dto.phone?.trim() || null,
+        creditLimit: dto.creditLimit ?? null
       }
     });
     await this.auditService.record({
@@ -82,8 +84,16 @@ export class BusinessService {
         name: dto.name.trim(),
         code: dto.code?.trim() || null,
         address: dto.address?.trim() || null,
-        phone: dto.phone?.trim() || null
+        phone: dto.phone?.trim() || null,
+        creditLimit: dto.creditLimit ?? null
       }
+    });
+    await this.auditService.record({
+      actorUserId: userId,
+      action: "BUSINESS_BRANCH_UPDATED",
+      targetType: "BusinessBranch",
+      targetId: branch.id,
+      metadata: { name: branch.name, creditLimit: dto.creditLimit ?? null }
     });
     return { branch: this.toPublicBranch(branch) };
   }
@@ -102,17 +112,23 @@ export class BusinessService {
     const context = await this.requireOwner(userId);
     const branch = await this.getOwnedBranchOrThrow(context.ownerId, dto.branchId);
 
+    // The login is a generated handle, never the staff's personal email — so a
+    // staff who already has an individual account can't reuse or collide with
+    // it. The owner shares this handle + the password they set.
+    const slug =
+      `${dto.firstName}${dto.lastName.charAt(0)}`.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "staff";
+    const loginEmail = `${slug}.${randomBytes(3).toString("hex")}@staff.assist.local`;
+    // Synthetic, unique — staff never log in or receive money by phone.
+    const syntheticPhone = `staff-${randomBytes(9).toString("hex")}`;
+
     const staff = await this.prisma
       .$transaction(async (tx) => {
         const passwordHash = await bcrypt.hash(dto.password, 12);
         const now = new Date();
-        // Owner-provisioned staff are trusted at creation (the owner vouches),
-        // so their contact is marked verified — but they never hold a wallet;
-        // all money runs through the owner's single wallet.
         const staffUser = await tx.user.create({
           data: {
-            email: dto.email.trim().toLowerCase(),
-            phone: dto.phone.trim(),
+            email: loginEmail,
+            phone: syntheticPhone,
             firstName: dto.firstName.trim(),
             lastName: dto.lastName.trim(),
             passwordHash,
@@ -126,14 +142,16 @@ export class BusinessService {
             ownerId: context.ownerId,
             userId: staffUser.id,
             branchId: branch.id,
-            role: dto.role ?? "CASHIER"
+            role: dto.role ?? "CASHIER",
+            contactPhone: dto.contactPhone?.trim() || null
           },
           include: { user: true, branch: true }
         });
       })
       .catch((error: unknown) => {
         if (error instanceof Object && "code" in error && (error as Prisma.PrismaClientKnownRequestError).code === "P2002") {
-          throw new ConflictException("A user with this email or phone already exists.");
+          // Extremely rare handle collision — the owner can just retry.
+          throw new ConflictException("Could not generate a unique login. Please try again.");
         }
         throw error;
       });
@@ -145,7 +163,7 @@ export class BusinessService {
       targetId: staff.id,
       metadata: { branchId: branch.id, role: staff.role }
     });
-    return { staff: this.toPublicStaff(staff) };
+    return { staff: this.toPublicStaff(staff), loginId: loginEmail };
   }
 
   async setStaffActive(userId: string, staffId: string, isActive: boolean) {
@@ -159,6 +177,15 @@ export class BusinessService {
       data: { isActive },
       include: { user: true, branch: true }
     });
+    if (!isActive) {
+      await this.auditService.record({
+        actorUserId: userId,
+        action: "BUSINESS_STAFF_DEACTIVATED",
+        targetType: "BusinessStaff",
+        targetId: staff.id,
+        metadata: { branchId: staff.branchId }
+      });
+    }
     return { staff: this.toPublicStaff(staff) };
   }
 
@@ -195,6 +222,7 @@ export class BusinessService {
       phone: branch.phone,
       isPrimary: branch.isPrimary,
       isActive: branch.isActive,
+      creditLimit: branch.creditLimit == null ? null : Number(branch.creditLimit),
       createdAt: branch.createdAt.toISOString()
     };
   }
@@ -204,8 +232,9 @@ export class BusinessService {
       id: staff.id,
       userId: staff.userId,
       name: `${staff.user.firstName} ${staff.user.lastName}`.trim(),
-      email: staff.user.email,
-      phone: staff.user.phone,
+      // The generated handle the staff logs in with (not a personal email).
+      loginId: staff.user.email,
+      contactPhone: staff.contactPhone,
       role: staff.role,
       isActive: staff.isActive,
       branchId: staff.branchId,

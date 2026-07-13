@@ -30,6 +30,21 @@ export class TradeCreditController {
     return ok(await this.tradeCreditService.listMine(user.sub));
   }
 
+  @Get("pending-approvals")
+  async pendingApprovals(@CurrentUser() user: AuthenticatedRequest["user"]) {
+    return ok(await this.tradeCreditService.listPendingApprovals(user.sub));
+  }
+
+  @Post(":id/approve")
+  async approve(@CurrentUser() user: AuthenticatedRequest["user"], @Param("id") id: string) {
+    return ok(await this.tradeCreditService.approvePendingAgreement(id, user.sub));
+  }
+
+  @Post(":id/reject-approval")
+  async rejectApproval(@CurrentUser() user: AuthenticatedRequest["user"], @Param("id") id: string) {
+    return ok(await this.tradeCreditService.rejectPendingAgreement(id, user.sub));
+  }
+
   @Get(":id")
   async detail(
     @CurrentUser() user: AuthenticatedRequest["user"],

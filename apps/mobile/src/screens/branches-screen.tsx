@@ -8,13 +8,14 @@ export type MobileBranch = {
   code: string | null;
   isPrimary: boolean;
   isActive: boolean;
+  creditLimit: number | null;
 };
 
 export type MobileStaff = {
   id: string;
   name: string;
-  email: string;
-  phone: string;
+  loginId: string;
+  contactPhone: string | null;
   role: "MANAGER" | "CASHIER";
   isActive: boolean;
   branchName: string;
@@ -40,43 +41,64 @@ export type MobileBusinessReport = {
   totals: Omit<MobileBranchReport, "branchId" | "branchName" | "isPrimary">;
 };
 
+export type MobileBranchApproval = {
+  id: string;
+  creditAmount: number;
+  goodsDescription: string;
+  buyerName: string;
+  dueAt: string;
+};
+
 const naira = (value: number) => `NGN ${Math.round(value).toLocaleString()}`;
 
 export function BranchesScreen({
   report,
   branches,
   staff,
+  approvals,
   canManage,
   isSubmitting,
   notice,
+  newLogin,
   onCreateBranch,
-  onCreateStaff
+  onCreateStaff,
+  onSaveLimit,
+  onDeactivateStaff,
+  onApprove,
+  onReject
 }: {
   report: MobileBusinessReport | null;
   branches: MobileBranch[];
   staff: MobileStaff[];
+  approvals: MobileBranchApproval[];
   canManage: boolean;
   isSubmitting: boolean;
   notice: string | null;
-  onCreateBranch: (input: { name: string; code: string; address: string }) => void;
+  newLogin: string | null;
+  onCreateBranch: (input: { name: string; code: string; creditLimit: string }) => void;
   onCreateStaff: (input: {
     firstName: string;
     lastName: string;
-    email: string;
-    phone: string;
+    contactPhone: string;
     password: string;
     branchId: string;
     role: "MANAGER" | "CASHIER";
   }) => void;
+  onSaveLimit: (branchId: string, creditLimit: string) => void;
+  onDeactivateStaff: (staffId: string) => void;
+  onApprove: (agreementId: string) => void;
+  onReject: (agreementId: string) => void;
 }) {
   const [branchName, setBranchName] = useState("");
-  const [branchCode, setBranchCode] = useState("");
+  const [branchLimit, setBranchLimit] = useState("");
+  const [limitEdits, setLimitEdits] = useState<Record<string, string>>({});
   const [showStaffForm, setShowStaffForm] = useState(false);
-  const [staffForm, setStaffForm] = useState({ firstName: "", lastName: "", email: "", phone: "", password: "" });
+  const [staffForm, setStaffForm] = useState({ firstName: "", lastName: "", contactPhone: "", password: "" });
   const [staffBranchId, setStaffBranchId] = useState<string | null>(null);
   const [staffRole, setStaffRole] = useState<"MANAGER" | "CASHIER">("CASHIER");
 
   const activeStaffBranchId = staffBranchId ?? branches[0]?.id ?? "";
+  const limitValue = (b: MobileBranch) => limitEdits[b.id] ?? (b.creditLimit == null ? "" : String(b.creditLimit));
 
   return (
     <View>
@@ -85,39 +107,52 @@ export function BranchesScreen({
         {canManage ? "Every branch's performance, and your staff." : "Your branch at a glance."}
       </Text>
 
+      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {newLogin ? (
+        <View style={styles.loginCallout}>
+          <Text style={styles.loginTitle}>New staff login</Text>
+          <Text style={styles.loginBody}>Share with your staff — this is their login ID, not a personal email.</Text>
+          <Text style={styles.loginCode}>{newLogin}</Text>
+        </View>
+      ) : null}
+
       {report && canManage ? (
         <View style={styles.totalsCard}>
           <Text style={styles.totalsEyebrow}>ALL BRANCHES · CUMULATIVE</Text>
           <View style={styles.totalsGrid}>
-            <View style={styles.totalCell}>
-              <Text style={styles.totalLabel}>Branches</Text>
-              <Text style={styles.totalValue}>{report.branches.length}</Text>
-            </View>
-            <View style={styles.totalCell}>
-              <Text style={styles.totalLabel}>Customers</Text>
-              <Text style={styles.totalValue}>{report.totals.customers}</Text>
-            </View>
-            <View style={styles.totalCell}>
-              <Text style={styles.totalLabel}>Staff</Text>
-              <Text style={styles.totalValue}>{report.totals.staff}</Text>
-            </View>
-            <View style={styles.totalCell}>
-              <Text style={styles.totalLabel}>Outstanding</Text>
-              <Text style={styles.totalValue}>{naira(report.totals.creditOutstanding)}</Text>
-            </View>
+            <View style={styles.totalCell}><Text style={styles.totalLabel}>Branches</Text><Text style={styles.totalValue}>{report.branches.length}</Text></View>
+            <View style={styles.totalCell}><Text style={styles.totalLabel}>Customers</Text><Text style={styles.totalValue}>{report.totals.customers}</Text></View>
+            <View style={styles.totalCell}><Text style={styles.totalLabel}>Staff</Text><Text style={styles.totalValue}>{report.totals.staff}</Text></View>
+            <View style={styles.totalCell}><Text style={styles.totalLabel}>Outstanding</Text><Text style={styles.totalValue}>{naira(report.totals.creditOutstanding)}</Text></View>
           </View>
         </View>
+      ) : null}
+
+      {canManage && approvals.length > 0 ? (
+        <>
+          <Text style={styles.sectionTitle}>Awaiting your approval</Text>
+          {approvals.map((a) => (
+            <View key={a.id} style={styles.card}>
+              <Text style={styles.approvalTitle}>{naira(a.creditAmount)} · {a.buyerName}</Text>
+              <Text style={styles.staffMeta}>{a.goodsDescription} · due {new Date(a.dueAt).toLocaleDateString()}</Text>
+              <View style={styles.choiceRow}>
+                <Pressable disabled={isSubmitting} onPress={() => onApprove(a.id)} style={[styles.primaryButton, { flex: 1 }, isSubmitting && styles.disabled]}>
+                  <Text style={styles.primaryButtonText}>Approve</Text>
+                </Pressable>
+                <Pressable disabled={isSubmitting} onPress={() => onReject(a.id)} style={[styles.secondaryButton, { flex: 1 }]}>
+                  <Text style={styles.secondaryButtonText}>Decline</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </>
       ) : null}
 
       {report?.branches.map((branch) => (
         <View key={branch.branchId} style={styles.branchCard}>
           <View style={styles.branchHead}>
             <Text style={styles.branchName}>{branch.branchName}</Text>
-            {branch.isPrimary ? (
-              <View style={styles.pill}>
-                <Text style={styles.pillText}>MAIN</Text>
-              </View>
-            ) : null}
+            {branch.isPrimary ? <View style={styles.pill}><Text style={styles.pillText}>MAIN</Text></View> : null}
           </View>
           {[
             ["Customers", String(branch.customers)],
@@ -135,21 +170,36 @@ export function BranchesScreen({
         </View>
       ))}
 
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-
       {canManage ? (
         <>
+          <Text style={styles.sectionTitle}>Branch credit limits</Text>
+          {branches.map((branch) => (
+            <View key={branch.id} style={styles.limitRow}>
+              <Text style={styles.limitName}>{branch.name}</Text>
+              <TextInput
+                style={styles.limitInput}
+                keyboardType="phone-pad"
+                placeholder="No limit"
+                placeholderTextColor={theme.outline}
+                value={limitValue(branch)}
+                onChangeText={(v) => setLimitEdits({ ...limitEdits, [branch.id]: v })}
+              />
+              <Pressable disabled={isSubmitting} onPress={() => onSaveLimit(branch.id, limitValue(branch))} style={styles.saveBtn}>
+                <Text style={styles.saveBtnText}>Save</Text>
+              </Pressable>
+            </View>
+          ))}
+
           <Text style={styles.sectionTitle}>Add a branch</Text>
           <View style={styles.card}>
             <TextInput style={styles.input} placeholder="Branch name (e.g. Surulere)" placeholderTextColor={theme.outline} value={branchName} onChangeText={setBranchName} />
-            <TextInput style={styles.input} placeholder="Code (optional)" placeholderTextColor={theme.outline} value={branchCode} onChangeText={setBranchCode} />
+            <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Credit limit (NGN, optional)" placeholderTextColor={theme.outline} value={branchLimit} onChangeText={setBranchLimit} />
             <Pressable
-              accessibilityRole="button"
               disabled={isSubmitting || branchName.trim().length < 2}
               onPress={() => {
-                onCreateBranch({ name: branchName, code: branchCode, address: "" });
+                onCreateBranch({ name: branchName, code: "", creditLimit: branchLimit });
                 setBranchName("");
-                setBranchCode("");
+                setBranchLimit("");
               }}
               style={[styles.primaryButton, (isSubmitting || branchName.trim().length < 2) && styles.disabled]}
             >
@@ -165,25 +215,28 @@ export function BranchesScreen({
               <View key={member.id} style={styles.staffRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.staffName}>{member.name}</Text>
-                  <Text style={styles.staffMeta}>{member.email} · {member.branchName}</Text>
+                  <Text style={styles.staffMeta}>{member.loginId} · {member.branchName}</Text>
                 </View>
-                <View style={styles.pill}>
-                  <Text style={styles.pillText}>{member.role === "MANAGER" ? "MANAGER" : "CASHIER"}</Text>
-                </View>
+                {member.isActive ? (
+                  <Pressable disabled={isSubmitting} onPress={() => onDeactivateStaff(member.id)} style={styles.deactivateBtn}>
+                    <Text style={styles.deactivateText}>Disable</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.pill}><Text style={styles.pillText}>DISABLED</Text></View>
+                )}
               </View>
             ))
           )}
 
           {!showStaffForm ? (
-            <Pressable accessibilityRole="button" onPress={() => setShowStaffForm(true)} style={styles.secondaryButton}>
+            <Pressable onPress={() => setShowStaffForm(true)} style={styles.secondaryButton}>
               <Text style={styles.secondaryButtonText}>Add staff login</Text>
             </Pressable>
           ) : (
             <View style={styles.card}>
               <TextInput style={styles.input} placeholder="First name" placeholderTextColor={theme.outline} value={staffForm.firstName} onChangeText={(v) => setStaffForm({ ...staffForm, firstName: v })} />
               <TextInput style={styles.input} placeholder="Last name" placeholderTextColor={theme.outline} value={staffForm.lastName} onChangeText={(v) => setStaffForm({ ...staffForm, lastName: v })} />
-              <TextInput style={styles.input} autoCapitalize="none" keyboardType="email-address" placeholder="Email" placeholderTextColor={theme.outline} value={staffForm.email} onChangeText={(v) => setStaffForm({ ...staffForm, email: v })} />
-              <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Phone (0803…)" placeholderTextColor={theme.outline} value={staffForm.phone} onChangeText={(v) => setStaffForm({ ...staffForm, phone: v })} />
+              <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Contact phone (optional)" placeholderTextColor={theme.outline} value={staffForm.contactPhone} onChangeText={(v) => setStaffForm({ ...staffForm, contactPhone: v })} />
               <TextInput style={styles.input} secureTextEntry placeholder="Temp password (8+ chars)" placeholderTextColor={theme.outline} value={staffForm.password} onChangeText={(v) => setStaffForm({ ...staffForm, password: v })} />
 
               <Text style={styles.pickerLabel}>Branch</Text>
@@ -204,11 +257,10 @@ export function BranchesScreen({
               </View>
 
               <Pressable
-                accessibilityRole="button"
                 disabled={isSubmitting || staffForm.password.length < 8 || !activeStaffBranchId}
                 onPress={() => {
                   onCreateStaff({ ...staffForm, branchId: activeStaffBranchId, role: staffRole });
-                  setStaffForm({ firstName: "", lastName: "", email: "", phone: "", password: "" });
+                  setStaffForm({ firstName: "", lastName: "", contactPhone: "", password: "" });
                   setShowStaffForm(false);
                 }}
                 style={[styles.primaryButton, (isSubmitting || staffForm.password.length < 8) && styles.disabled]}
@@ -258,5 +310,17 @@ const styles = StyleSheet.create({
   staffMeta: { color: theme.onSurfaceVariant, fontSize: 12 },
   empty: { color: theme.onSurfaceVariant, fontSize: 13, marginBottom: 10 },
   notice: { color: theme.primary, fontSize: 13, fontWeight: "800", marginBottom: 10 },
-  disabled: { opacity: 0.5 }
+  disabled: { opacity: 0.5 },
+  limitRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
+  limitName: { flex: 1, color: theme.onSurface, fontSize: 14, fontWeight: "800" },
+  limitInput: { width: 120, backgroundColor: theme.surface, borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, minHeight: 40, color: theme.onSurface, fontSize: 13 },
+  saveBtn: { backgroundColor: theme.primaryContainer, borderRadius: 10, paddingHorizontal: 12, minHeight: 40, alignItems: "center", justifyContent: "center" },
+  saveBtnText: { color: theme.primary, fontWeight: "900", fontSize: 13 },
+  deactivateBtn: { borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  deactivateText: { color: theme.onSurfaceVariant, fontWeight: "800", fontSize: 12 },
+  approvalTitle: { color: theme.onSurface, fontSize: 15, fontWeight: "900" },
+  loginCallout: { backgroundColor: theme.primaryContainer, borderRadius: 12, padding: 14, marginBottom: 12 },
+  loginTitle: { color: theme.primary, fontSize: 14, fontWeight: "900" },
+  loginBody: { color: theme.onSurfaceVariant, fontSize: 12, marginTop: 3, marginBottom: 8 },
+  loginCode: { color: theme.onSurface, fontSize: 14, fontWeight: "800", backgroundColor: theme.surfaceContainerLowest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" }
 });

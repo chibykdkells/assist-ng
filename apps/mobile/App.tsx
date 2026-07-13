@@ -110,6 +110,7 @@ import { CustomersScreen } from "./src/screens/customers-screen";
 import {
   BranchesScreen,
   type MobileBranch,
+  type MobileBranchApproval,
   type MobileBusinessReport,
   type MobileStaff
 } from "./src/screens/branches-screen";
@@ -347,8 +348,10 @@ function AppContent() {
   const [businessBranches, setBusinessBranches] = useState<MobileBranch[]>([]);
   const [businessStaff, setBusinessStaff] = useState<MobileStaff[]>([]);
   const [businessCanManage, setBusinessCanManage] = useState(false);
+  const [businessApprovals, setBusinessApprovals] = useState<MobileBranchApproval[]>([]);
   const [branchBusy, setBranchBusy] = useState(false);
   const [branchNotice, setBranchNotice] = useState<string | null>(null);
+  const [newStaffLogin, setNewStaffLogin] = useState<string | null>(null);
   const [businessCatalog, setBusinessCatalog] = useState<BusinessCatalogListResponse>({ items: [] });
   const [businessProfile, setBusinessProfile] = useState<BusinessProfileResponse>({ profile: null });
   const [invoiceCustomerPrefill, setInvoiceCustomerPrefill] = useState<
@@ -1610,15 +1613,19 @@ function AppContent() {
       setBusinessBranches(branchList.branches);
       setBusinessCanManage(branchList.canManage);
       if (branchList.canManage) {
-        const staffList = await listBusinessStaffApi(accessToken);
+        const [staffList, approvalList] = await Promise.all([
+          listBusinessStaffApi(accessToken),
+          listCreditApprovalsApi(accessToken)
+        ]);
         setBusinessStaff(staffList.staff);
+        setBusinessApprovals(approvalList.agreements);
       }
     } catch (caught) {
       setBranchNotice(caught instanceof Error ? caught.message : "Unable to load branches.");
     }
   }
 
-  async function onCreateBranchMobile(input: { name: string; code: string; address: string }) {
+  async function onCreateBranchMobile(input: { name: string; code: string; creditLimit: string }) {
     if (!session) return;
     setBranchBusy(true);
     setBranchNotice(null);
@@ -1626,7 +1633,7 @@ function AppContent() {
       await createBranchApi(session.tokens.accessToken, {
         name: input.name.trim(),
         code: input.code.trim() || undefined,
-        address: input.address.trim() || undefined
+        creditLimit: input.creditLimit.trim() === "" ? null : Number(input.creditLimit)
       });
       setBranchNotice("Branch added.");
       await loadBranchData(session.tokens.accessToken);
@@ -1640,8 +1647,7 @@ function AppContent() {
   async function onCreateStaffMobile(input: {
     firstName: string;
     lastName: string;
-    email: string;
-    phone: string;
+    contactPhone: string;
     password: string;
     branchId: string;
     role: "MANAGER" | "CASHIER";
@@ -1649,18 +1655,36 @@ function AppContent() {
     if (!session) return;
     setBranchBusy(true);
     setBranchNotice(null);
+    setNewStaffLogin(null);
     try {
-      await createBusinessStaffApi(session.tokens.accessToken, {
-        ...input,
+      const result = await createBusinessStaffApi(session.tokens.accessToken, {
         firstName: input.firstName.trim(),
         lastName: input.lastName.trim(),
-        email: input.email.trim(),
-        phone: input.phone.trim()
+        contactPhone: input.contactPhone.trim() || undefined,
+        password: input.password,
+        branchId: input.branchId,
+        role: input.role
       });
-      setBranchNotice("Staff login created. Share it with them.");
+      setNewStaffLogin(result.loginId);
+      setBranchNotice("Staff login created — share the login ID below.");
       await loadBranchData(session.tokens.accessToken);
     } catch (caught) {
       setBranchNotice(caught instanceof Error ? caught.message : "Could not create staff.");
+    } finally {
+      setBranchBusy(false);
+    }
+  }
+
+  async function runBranchAction(action: (token: string) => Promise<void>, successMsg: string) {
+    if (!session) return;
+    setBranchBusy(true);
+    setBranchNotice(null);
+    try {
+      await action(session.tokens.accessToken);
+      setBranchNotice(successMsg);
+      await loadBranchData(session.tokens.accessToken);
+    } catch (caught) {
+      setBranchNotice(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
       setBranchBusy(false);
     }
@@ -1672,6 +1696,7 @@ function AppContent() {
     setMobileOverflowOpen(false);
     if (tab === "branches" && session) {
       setBranchNotice(null);
+      setNewStaffLogin(null);
       void loadBranchData(session.tokens.accessToken);
     }
   }
@@ -2024,11 +2049,32 @@ function AppContent() {
                   report={businessReport}
                   branches={businessBranches}
                   staff={businessStaff}
+                  approvals={businessApprovals}
                   canManage={businessCanManage}
                   isSubmitting={branchBusy}
                   notice={branchNotice}
+                  newLogin={newStaffLogin}
                   onCreateBranch={onCreateBranchMobile}
                   onCreateStaff={onCreateStaffMobile}
+                  onSaveLimit={(branchId, creditLimit) =>
+                    runBranchAction(
+                      (token) =>
+                        updateBranchApi(token, branchId, {
+                          name: businessBranches.find((b) => b.id === branchId)?.name ?? "Branch",
+                          creditLimit: creditLimit.trim() === "" ? null : Number(creditLimit)
+                        }).then(() => undefined),
+                      "Credit limit updated."
+                    )
+                  }
+                  onDeactivateStaff={(staffId) =>
+                    runBranchAction((token) => setStaffActiveApi(token, staffId, false).then(() => undefined), "Staff disabled.")
+                  }
+                  onApprove={(id) =>
+                    runBranchAction((token) => approveCreditApi(token, id).then(() => undefined), "Approved — buyer notified.")
+                  }
+                  onReject={(id) =>
+                    runBranchAction((token) => rejectCreditApi(token, id).then(() => undefined), "Declined.")
+                  }
                 />
               ) : null}
 
@@ -8260,7 +8306,10 @@ async function listBranchesApi(accessToken: string) {
   return apiRequest<{ branches: MobileBranch[]; canManage: boolean }>("/business/branches", { accessToken });
 }
 
-async function createBranchApi(accessToken: string, body: { name: string; code?: string; address?: string }) {
+async function createBranchApi(
+  accessToken: string,
+  body: { name: string; code?: string; address?: string; creditLimit?: number | null }
+) {
   return apiRequest<{ branch: MobileBranch }>("/business/branches", {
     accessToken,
     method: "POST",
@@ -8277,18 +8326,49 @@ async function createBusinessStaffApi(
   body: {
     firstName: string;
     lastName: string;
-    email: string;
-    phone: string;
+    contactPhone?: string;
     password: string;
     branchId: string;
     role: "MANAGER" | "CASHIER";
   }
 ) {
-  return apiRequest<{ staff: MobileStaff }>("/business/staff", {
+  return apiRequest<{ staff: MobileStaff; loginId: string }>("/business/staff", {
     accessToken,
     method: "POST",
     body: JSON.stringify(body)
   });
+}
+
+async function setStaffActiveApi(accessToken: string, staffId: string, isActive: boolean) {
+  return apiRequest<{ staff: MobileStaff }>(`/business/staff/${staffId}/active`, {
+    accessToken,
+    method: "PATCH",
+    body: JSON.stringify({ isActive })
+  });
+}
+
+async function updateBranchApi(
+  accessToken: string,
+  branchId: string,
+  body: { name: string; code?: string; creditLimit?: number | null }
+) {
+  return apiRequest<{ branch: MobileBranch }>(`/business/branches/${branchId}`, {
+    accessToken,
+    method: "PUT",
+    body: JSON.stringify(body)
+  });
+}
+
+async function listCreditApprovalsApi(accessToken: string) {
+  return apiRequest<{ agreements: MobileBranchApproval[] }>("/trade-credit/pending-approvals", { accessToken });
+}
+
+async function approveCreditApi(accessToken: string, agreementId: string) {
+  return apiRequest<unknown>(`/trade-credit/${agreementId}/approve`, { accessToken, method: "POST", body: "{}" });
+}
+
+async function rejectCreditApi(accessToken: string, agreementId: string) {
+  return apiRequest<unknown>(`/trade-credit/${agreementId}/reject-approval`, { accessToken, method: "POST", body: "{}" });
 }
 
 async function apiRequest<T>(

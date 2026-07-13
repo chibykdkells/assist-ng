@@ -6437,3 +6437,22 @@ select.field-input {
 @media (max-width: 640px) {
   .branch-form { grid-template-columns: 1fr; }
 }
+
+.branch-login-callout {
+  background: var(--primary-container);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.branch-login-callout strong { color: var(--on-primary-container, var(--primary)); }
+.branch-login-callout p { margin: 4px 0 8px; font-size: 13px; color: var(--on-surface-variant); }
+.branch-login-callout code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--surface-container-lowest);
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--on-surface);
+  display: inline-block;
+}

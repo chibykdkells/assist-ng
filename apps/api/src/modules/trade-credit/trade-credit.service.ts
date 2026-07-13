@@ -70,6 +70,8 @@ export class TradeCreditService {
     const scope = await this.businessContext.resolveOwnerScope(actorUserId);
     const supplierId = scope.ownerId;
     const branchId = scope.branchId;
+    const context = await this.businessContext.resolve(actorUserId);
+    const isStaff = Boolean(context && !context.isOwner);
     const buyerEmail = dto.buyerEmail?.trim().toLowerCase() || null;
     if (!buyerEmail && !dto.buyerPhone) {
       throw new BadRequestException("Add either the buyer's Assist email or their phone number.");
@@ -162,10 +164,24 @@ export class TradeCreditService {
       });
     const documentHash = this.hashAgreementDocument(generatedDocumentBody);
 
+    // A branch staff proposing above their branch's credit limit is parked for
+    // owner approval — the buyer isn't notified until the owner signs off.
+    let pendingApproval = false;
+    if (isStaff && branchId) {
+      const branch = await this.prisma.businessBranch.findUnique({
+        where: { id: branchId },
+        select: { creditLimit: true }
+      });
+      if (branch?.creditLimit != null && dto.creditAmount > Number(branch.creditLimit)) {
+        pendingApproval = true;
+      }
+    }
+
     const agreement = await this.prisma.tradeCreditAgreement.create({
       data: {
         supplierId,
         branchId,
+        pendingApproval,
         buyerId: buyer.id,
         goodsDescription: dto.goodsDescription.trim(),
         creditAmount: dto.creditAmount,
@@ -205,17 +221,28 @@ export class TradeCreditService {
       );
     }
 
-    await this.notificationsService.create({
-      userId: buyer.id,
-      type: "SYSTEM",
-      title: "New trade credit agreement proposed",
-      body: `You've been asked to review a ${agreementType === "SERVICE" ? "service trade credit" : "trade credit"} agreement for NGN ${dto.creditAmount.toLocaleString()}, repayable by ${dueAt.toLocaleDateString()}.`,
-      metadata: { agreementId: agreement.id }
-    });
+    if (pendingApproval) {
+      // Ask the owner to approve; the buyer stays unaware until then.
+      await this.notificationsService.create({
+        userId: supplierId,
+        type: "SYSTEM",
+        title: "Staff credit needs your approval",
+        body: `A branch proposed ${agreementType === "SERVICE" ? "service trade credit" : "trade credit"} of NGN ${dto.creditAmount.toLocaleString()} — above the branch limit. Review and approve or decline it.`,
+        metadata: { agreementId: agreement.id, needsApproval: true }
+      });
+    } else {
+      await this.notificationsService.create({
+        userId: buyer.id,
+        type: "SYSTEM",
+        title: "New trade credit agreement proposed",
+        body: `You've been asked to review a ${agreementType === "SERVICE" ? "service trade credit" : "trade credit"} agreement for NGN ${dto.creditAmount.toLocaleString()}, repayable by ${dueAt.toLocaleDateString()}.`,
+        metadata: { agreementId: agreement.id }
+      });
+    }
 
     return {
       agreement: this.toPublicAgreement(agreement),
-      nextStep: "AWAIT_BUYER_RESPONSE"
+      nextStep: pendingApproval ? "AWAIT_OWNER_APPROVAL" : "AWAIT_BUYER_RESPONSE"
     };
   }
 
@@ -226,6 +253,9 @@ export class TradeCreditService {
     }
     if (agreement.status !== "PROPOSED") {
       throw new ConflictException("This agreement is no longer awaiting a response.");
+    }
+    if (agreement.pendingApproval) {
+      throw new ConflictException("This agreement is still awaiting the business owner's approval.");
     }
 
     const nextStatus = dto.status === "ACCEPTED" ? "ACTIVE" : "DECLINED";
@@ -716,6 +746,81 @@ export class TradeCreditService {
     };
   }
 
+  /** Trade credit a branch staff proposed above the branch limit, awaiting the owner. */
+  async listPendingApprovals(userId: string) {
+    const context = await this.businessContext.resolve(userId);
+    if (!context || !context.isOwner) {
+      throw new ForbiddenException("Only the business owner can review approvals.");
+    }
+    const agreements = await this.prisma.tradeCreditAgreement.findMany({
+      where: { supplierId: context.ownerId, pendingApproval: true },
+      orderBy: { createdAt: "desc" },
+      include: {
+        buyer: { select: { firstName: true, lastName: true } },
+        supplier: { select: { firstName: true, lastName: true } }
+      }
+    });
+    return {
+      agreements: agreements.map((agreement) => ({
+        ...this.toPublicAgreement(agreement),
+        buyerName: `${agreement.buyer.firstName} ${agreement.buyer.lastName}`,
+        supplierName: `${agreement.supplier.firstName} ${agreement.supplier.lastName}`
+      }))
+    };
+  }
+
+  private async assertOwnerOfPending(agreementId: string, userId: string) {
+    const agreement = await this.getAgreementOrThrow(agreementId);
+    const context = await this.businessContext.resolve(userId);
+    if (!context || !context.isOwner || agreement.supplierId !== context.ownerId) {
+      throw new ForbiddenException("Only the business owner can decide this approval.");
+    }
+    if (!agreement.pendingApproval) {
+      throw new ConflictException("This agreement is not awaiting approval.");
+    }
+    return agreement;
+  }
+
+  async approvePendingAgreement(agreementId: string, userId: string) {
+    const agreement = await this.assertOwnerOfPending(agreementId, userId);
+    const approved = await this.prisma.tradeCreditAgreement.update({
+      where: { id: agreementId },
+      data: { pendingApproval: false, approvedAt: new Date() }
+    });
+    await this.auditService.record({
+      actorUserId: userId,
+      action: "TRADE_CREDIT_APPROVAL_GRANTED",
+      targetType: "TradeCreditAgreement",
+      targetId: agreementId,
+      metadata: { creditAmount: Number(agreement.creditAmount), branchId: agreement.branchId }
+    });
+    // Now the buyer is looped in, exactly as a normal proposal.
+    await this.notificationsService.create({
+      userId: agreement.buyerId,
+      type: "SYSTEM",
+      title: "New trade credit agreement proposed",
+      body: `You've been asked to review a trade credit agreement for NGN ${Number(agreement.creditAmount).toLocaleString()}.`,
+      metadata: { agreementId }
+    });
+    return { agreement: this.toPublicAgreement(approved), nextStep: "AWAIT_BUYER_RESPONSE" };
+  }
+
+  async rejectPendingAgreement(agreementId: string, userId: string) {
+    const agreement = await this.assertOwnerOfPending(agreementId, userId);
+    const rejected = await this.prisma.tradeCreditAgreement.update({
+      where: { id: agreementId },
+      data: { pendingApproval: false, status: "CANCELLED" }
+    });
+    await this.auditService.record({
+      actorUserId: userId,
+      action: "TRADE_CREDIT_APPROVAL_REJECTED",
+      targetType: "TradeCreditAgreement",
+      targetId: agreementId,
+      metadata: { creditAmount: Number(agreement.creditAmount), branchId: agreement.branchId }
+    });
+    return { agreement: this.toPublicAgreement(rejected), nextStep: "REJECTED" };
+  }
+
   /**
    * Share-link view for the WhatsApp invite (docs/55): lets an invited
    * debtor review the record without an account. The agreement id is an
@@ -900,6 +1005,7 @@ export class TradeCreditService {
     id: string;
     supplierId: string;
     branchId?: string | null;
+    pendingApproval?: boolean;
     buyerId: string;
     goodsDescription: string;
     agreementType?: string;
@@ -930,6 +1036,7 @@ export class TradeCreditService {
       id: agreement.id,
       supplierId: agreement.supplierId,
       branchId: agreement.branchId ?? null,
+      pendingApproval: agreement.pendingApproval ?? false,
       buyerId: agreement.buyerId,
       goodsDescription: agreement.goodsDescription,
       agreementType: agreement.agreementType ?? "GOODS",

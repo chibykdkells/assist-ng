@@ -2284,6 +2284,7 @@ export type BusinessBranch = {
   phone: string | null;
   isPrimary: boolean;
   isActive: boolean;
+  creditLimit: number | null;
   createdAt: string;
 };
 
@@ -2291,8 +2292,8 @@ export type BusinessStaffMember = {
   id: string;
   userId: string;
   name: string;
-  email: string;
-  phone: string;
+  loginId: string;
+  contactPhone: string | null;
   role: "MANAGER" | "CASHIER";
   isActive: boolean;
   branchId: string;
@@ -2351,11 +2352,17 @@ export async function listBranches(accessToken: string) {
   return businessRequest<{ branches: BusinessBranch[]; canManage: boolean }>(accessToken, "/business/branches");
 }
 
-export async function createBranch(
-  accessToken: string,
-  body: { name: string; code?: string; address?: string; phone?: string }
-) {
+export type BranchInput = { name: string; code?: string; address?: string; phone?: string; creditLimit?: number | null };
+
+export async function createBranch(accessToken: string, body: BranchInput) {
   return businessRequest<{ branch: BusinessBranch }>(accessToken, "/business/branches", { method: "POST", body });
+}
+
+export async function updateBranch(accessToken: string, branchId: string, body: BranchInput) {
+  return businessRequest<{ branch: BusinessBranch }>(accessToken, `/business/branches/${branchId}`, {
+    method: "PUT",
+    body
+  });
 }
 
 export async function listBusinessStaff(accessToken: string) {
@@ -2367,12 +2374,45 @@ export async function createBusinessStaff(
   body: {
     firstName: string;
     lastName: string;
-    email: string;
-    phone: string;
     password: string;
     branchId: string;
     role?: "MANAGER" | "CASHIER";
+    contactPhone?: string;
   }
 ) {
-  return businessRequest<{ staff: BusinessStaffMember }>(accessToken, "/business/staff", { method: "POST", body });
+  return businessRequest<{ staff: BusinessStaffMember; loginId: string }>(accessToken, "/business/staff", {
+    method: "POST",
+    body
+  });
+}
+
+export async function setBusinessStaffActive(accessToken: string, staffId: string, isActive: boolean) {
+  return businessRequest<{ staff: BusinessStaffMember }>(accessToken, `/business/staff/${staffId}/active`, {
+    method: "PATCH",
+    body: { isActive }
+  });
+}
+
+export type PendingApprovalAgreement = {
+  id: string;
+  branchId: string | null;
+  creditAmount: number;
+  goodsDescription: string;
+  buyerName: string;
+  dueAt: string;
+};
+
+export async function listCreditApprovals(accessToken: string) {
+  return businessRequest<{ agreements: PendingApprovalAgreement[] }>(accessToken, "/trade-credit/pending-approvals");
+}
+
+export async function approveCredit(accessToken: string, agreementId: string) {
+  return businessRequest<unknown>(accessToken, `/trade-credit/${agreementId}/approve`, { method: "POST", body: {} });
+}
+
+export async function rejectCredit(accessToken: string, agreementId: string) {
+  return businessRequest<unknown>(accessToken, `/trade-credit/${agreementId}/reject-approval`, {
+    method: "POST",
+    body: {}
+  });
 }

@@ -1,5 +1,5 @@
 import { Transform } from "class-transformer";
-import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsNumber, IsOptional, IsString, MaxLength, Min, MinLength } from "class-validator";
 import { normalizePhoneInput } from "../../../common/phone";
 
 export class CreateBranchDto {
@@ -22,4 +22,11 @@ export class CreateBranchDto {
   @IsString()
   @IsOptional()
   phone?: string;
+
+  // Per-agreement trade-credit ceiling for staff at this branch. Omit or send
+  // null for no limit.
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  creditLimit?: number | null;
 }

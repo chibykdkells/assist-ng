@@ -324,7 +324,11 @@ enum AuditAction {
   TRADE_CREDIT_AGREEMENT_DEFAULTED
   TRADE_CREDIT_REMINDER_SENT
   BUSINESS_BRANCH_CREATED
+  BUSINESS_BRANCH_UPDATED
   BUSINESS_STAFF_CREATED
+  BUSINESS_STAFF_DEACTIVATED
+  TRADE_CREDIT_APPROVAL_GRANTED
+  TRADE_CREDIT_APPROVAL_REJECTED
 }
 
 enum RecoveryAttemptStatus {
@@ -1010,6 +1014,11 @@ model TradeCreditAgreement {
   repaidTotal      Decimal                    @default(0) @db.Decimal(14, 2)
   dueAt            DateTime
   status           TradeCreditAgreementStatus @default(PROPOSED)
+  // When a branch staff proposes above the branch credit limit, the agreement
+  // is parked (pendingApproval=true, buyer not notified) until the owner
+  // approves it.
+  pendingApproval  Boolean                    @default(false)
+  approvedAt       DateTime?
   agreementType    TradeCreditAgreementType   @default(GOODS)
   slaSummary       String?
   governingLawCountry String                  @default("NG")
@@ -1146,6 +1155,10 @@ model BusinessBranch {
   phone     String?
   isPrimary Boolean   @default(false)
   isActive  Boolean   @default(true)
+  // Max trade-credit a single agreement from this branch may extend without
+  // owner sign-off. null = no limit (owner-run branches). Staff proposals over
+  // the limit are parked for owner approval.
+  creditLimit Decimal? @db.Decimal(14, 2)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -1166,6 +1179,11 @@ model BusinessStaff {
   branchId  String
   role      BusinessStaffRole @default(CASHIER)
   isActive  Boolean           @default(true)
+  // Optional real number for the owner to reach the staff (WhatsApp etc.);
+  // never used as the login. The login is the staff User's generated email
+  // handle (not their personal email), so a staff who already has an
+  // individual account can't reuse it and their identity stays separate.
+  contactPhone String?
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 
