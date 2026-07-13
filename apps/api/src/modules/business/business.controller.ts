@@ -27,6 +27,11 @@ export class BusinessController {
     return ok(await this.businessReports.report(user.sub));
   }
 
+  @Get("activity")
+  async activity(@CurrentUser() user: AuthenticatedRequest["user"]) {
+    return ok(await this.businessReports.activity(user.sub));
+  }
+
   @Get("branches")
   async listBranches(@CurrentUser() user: AuthenticatedRequest["user"]) {
     return ok(await this.businessService.listBranches(user.sub));

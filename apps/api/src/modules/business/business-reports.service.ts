@@ -1,7 +1,49 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
-import type { TradeCreditAgreementStatus } from "@prisma/client";
+import type { AuditAction, TradeCreditAgreementStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { BusinessContextService } from "./business-context.service";
+
+// The events worth surfacing in a business's activity feed.
+const ACTIVITY_ACTIONS: AuditAction[] = [
+  "BUSINESS_BRANCH_CREATED",
+  "BUSINESS_BRANCH_UPDATED",
+  "BUSINESS_STAFF_CREATED",
+  "BUSINESS_STAFF_DEACTIVATED",
+  "TRADE_CREDIT_AGREEMENT_PROPOSED",
+  "TRADE_CREDIT_REPAYMENT_MADE",
+  "TRADE_CREDIT_AGREEMENT_COMPLETED",
+  "TRADE_CREDIT_APPROVAL_GRANTED",
+  "TRADE_CREDIT_APPROVAL_REJECTED",
+  "TRADE_CREDIT_REMINDER_SENT"
+];
+
+function activityLabel(action: AuditAction, amount: number | null): string {
+  const money = amount ? ` (₦${Math.round(amount).toLocaleString()})` : "";
+  switch (action) {
+    case "TRADE_CREDIT_AGREEMENT_PROPOSED":
+      return `Issued trade credit${money}`;
+    case "TRADE_CREDIT_REPAYMENT_MADE":
+      return `Recorded a repayment${money}`;
+    case "TRADE_CREDIT_AGREEMENT_COMPLETED":
+      return "A trade-credit debt was fully settled";
+    case "TRADE_CREDIT_APPROVAL_GRANTED":
+      return `Approved staff credit${money}`;
+    case "TRADE_CREDIT_APPROVAL_REJECTED":
+      return `Declined staff credit${money}`;
+    case "TRADE_CREDIT_REMINDER_SENT":
+      return "Sent a payment reminder";
+    case "BUSINESS_STAFF_CREATED":
+      return "Added a staff member";
+    case "BUSINESS_STAFF_DEACTIVATED":
+      return "Disabled a staff member";
+    case "BUSINESS_BRANCH_CREATED":
+      return "Created a branch";
+    case "BUSINESS_BRANCH_UPDATED":
+      return "Updated branch settings";
+    default:
+      return String(action).replace(/_/g, " ").toLowerCase();
+  }
+}
 
 type BranchReport = {
   branchId: string;
@@ -128,6 +170,58 @@ export class BusinessReportsService {
       scope: context.isOwner ? "OWNER" : "STAFF",
       branches: branchReports,
       totals
+    };
+  }
+
+  /**
+   * A plain-English activity feed of what the owner and staff have done. The
+   * owner sees every branch's activity; a staff member sees only their own
+   * branch's team.
+   */
+  async activity(userId: string) {
+    const context = await this.businessContext.resolve(userId);
+    if (!context) {
+      throw new ForbiddenException("This account is not part of a business.");
+    }
+    const ownerId = context.ownerId;
+
+    let actorIds: string[];
+    if (context.isOwner) {
+      const staff = await this.prisma.businessStaff.findMany({ where: { ownerId }, select: { userId: true } });
+      actorIds = [ownerId, ...staff.map((member) => member.userId)];
+    } else {
+      const branchStaff = await this.prisma.businessStaff.findMany({
+        where: { ownerId, branchId: context.branchId ?? "__none__" },
+        select: { userId: true }
+      });
+      actorIds = branchStaff.map((member) => member.userId);
+    }
+
+    const [logs, branches] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where: { actorUserId: { in: actorIds }, action: { in: ACTIVITY_ACTIONS } },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: { actorUser: { select: { firstName: true, lastName: true } } }
+      }),
+      this.prisma.businessBranch.findMany({ where: { ownerId }, select: { id: true, name: true } })
+    ]);
+    const branchName = new Map(branches.map((branch) => [branch.id, branch.name]));
+
+    return {
+      events: logs.map((log) => {
+        const meta = (log.metadata ?? {}) as Record<string, unknown>;
+        const amount = typeof meta.creditAmount === "number" ? meta.creditAmount : null;
+        const branchId = typeof meta.branchId === "string" ? meta.branchId : null;
+        return {
+          id: log.id,
+          action: log.action,
+          label: activityLabel(log.action, amount),
+          actorName: log.actorUser ? `${log.actorUser.firstName} ${log.actorUser.lastName}`.trim() : "System",
+          branchName: branchId ? branchName.get(branchId) ?? null : null,
+          createdAt: log.createdAt.toISOString()
+        };
+      })
     };
   }
 }

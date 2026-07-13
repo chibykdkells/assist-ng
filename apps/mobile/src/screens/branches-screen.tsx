@@ -49,6 +49,14 @@ export type MobileBranchApproval = {
   dueAt: string;
 };
 
+export type MobileActivityEvent = {
+  id: string;
+  label: string;
+  actorName: string;
+  branchName: string | null;
+  createdAt: string;
+};
+
 const naira = (value: number) => `NGN ${Math.round(value).toLocaleString()}`;
 
 export function BranchesScreen({
@@ -56,6 +64,7 @@ export function BranchesScreen({
   branches,
   staff,
   approvals,
+  activity,
   canManage,
   isSubmitting,
   notice,
@@ -71,6 +80,7 @@ export function BranchesScreen({
   branches: MobileBranch[];
   staff: MobileStaff[];
   approvals: MobileBranchApproval[];
+  activity: MobileActivityEvent[];
   canManage: boolean;
   isSubmitting: boolean;
   notice: string | null;
@@ -126,6 +136,22 @@ export function BranchesScreen({
             <View style={styles.totalCell}><Text style={styles.totalLabel}>Outstanding</Text><Text style={styles.totalValue}>{naira(report.totals.creditOutstanding)}</Text></View>
           </View>
         </View>
+      ) : null}
+
+      {canManage && report && report.branches.length > 1 ? (
+        <>
+          <Text style={styles.sectionTitle}>Branch leaderboard</Text>
+          {[...report.branches]
+            .map((b) => ({ name: b.branchName, volume: b.salesTotal + b.creditIssuedAmount }))
+            .sort((a, b) => b.volume - a.volume)
+            .map((b, i) => (
+              <View key={b.name + i} style={styles.boardRow}>
+                <Text style={styles.boardRank}>{["🥇", "🥈", "🥉"][i] ?? `#${i + 1}`}</Text>
+                <Text style={styles.boardName}>{b.name}</Text>
+                <Text style={styles.boardVolume}>{naira(b.volume)}</Text>
+              </View>
+            ))}
+        </>
       ) : null}
 
       {canManage && approvals.length > 0 ? (
@@ -271,6 +297,24 @@ export function BranchesScreen({
           )}
         </>
       ) : null}
+
+      {activity.length > 0 ? (
+        <>
+          <Text style={styles.sectionTitle}>Recent activity</Text>
+          {activity.map((event) => (
+            <View key={event.id} style={styles.activityRow}>
+              <View style={styles.activityDot} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activityLabel}>{event.label}</Text>
+                <Text style={styles.staffMeta}>
+                  {event.actorName}
+                  {event.branchName ? ` · ${event.branchName}` : ""} · {new Date(event.createdAt).toLocaleDateString()}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </>
+      ) : null}
     </View>
   );
 }
@@ -322,5 +366,12 @@ const styles = StyleSheet.create({
   loginCallout: { backgroundColor: theme.primaryContainer, borderRadius: 12, padding: 14, marginBottom: 12 },
   loginTitle: { color: theme.primary, fontSize: 14, fontWeight: "900" },
   loginBody: { color: theme.onSurfaceVariant, fontSize: 12, marginTop: 3, marginBottom: 8 },
-  loginCode: { color: theme.onSurface, fontSize: 14, fontWeight: "800", backgroundColor: theme.surfaceContainerLowest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" }
+  loginCode: { color: theme.onSurface, fontSize: 14, fontWeight: "800", backgroundColor: theme.surfaceContainerLowest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
+  boardRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: theme.surfaceContainerLowest, borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 8 },
+  boardRank: { fontSize: 18, width: 30, textAlign: "center", fontWeight: "900" },
+  boardName: { flex: 1, color: theme.onSurface, fontSize: 14, fontWeight: "800" },
+  boardVolume: { color: theme.onSurface, fontSize: 14, fontWeight: "900" },
+  activityRow: { flexDirection: "row", gap: 10, paddingVertical: 8 },
+  activityDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: theme.primary, marginTop: 5 },
+  activityLabel: { color: theme.onSurface, fontSize: 14, fontWeight: "800" }
 });

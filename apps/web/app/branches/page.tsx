@@ -7,6 +7,7 @@ import {
   approveCredit,
   createBranch,
   createBusinessStaff,
+  getBusinessActivity,
   getBusinessReport,
   listBranches,
   listBusinessStaff,
@@ -15,6 +16,7 @@ import {
   setBusinessStaffActive,
   updateBranch,
   type BranchReport,
+  type BusinessActivityEvent,
   type BusinessBranch,
   type BusinessReport,
   type BusinessStaffMember,
@@ -43,6 +45,7 @@ export default function BranchesPage() {
   const [canManage, setCanManage] = useState(false);
   const [staff, setStaff] = useState<BusinessStaffMember[]>([]);
   const [approvals, setApprovals] = useState<PendingApprovalAgreement[]>([]);
+  const [activity, setActivity] = useState<BusinessActivityEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [branchForm, setBranchForm] = useState({ name: "", code: "", creditLimit: "" });
@@ -57,10 +60,11 @@ export default function BranchesPage() {
   const reload = useCallback(async () => {
     if (!token) return;
     try {
-      const [rep, br] = await Promise.all([getBusinessReport(token), listBranches(token)]);
+      const [rep, br, act] = await Promise.all([getBusinessReport(token), listBranches(token), getBusinessActivity(token)]);
       setReport(rep);
       setBranches(br.branches);
       setCanManage(br.canManage);
+      setActivity(act.events);
       setLimitEdits(Object.fromEntries(br.branches.map((b) => [b.id, b.creditLimit == null ? "" : String(b.creditLimit)])));
       if (br.canManage) {
         const [st, ap] = await Promise.all([listBusinessStaff(token), listCreditApprovals(token)]);
@@ -171,6 +175,26 @@ export default function BranchesPage() {
             <div><span>Credit outstanding</span><strong>{naira(report.totals.creditOutstanding)}</strong></div>
             <div><span>Overdue</span><strong>{naira(report.totals.creditOverdue)}</strong></div>
           </div>
+        </div>
+      ) : null}
+
+      {canManage && report && report.branches.length > 1 ? (
+        <div className="pp-section">
+          <h2 className="pp-section-title">Branch leaderboard</h2>
+          <div className="branch-board">
+            {[...report.branches]
+              .map((b) => ({ name: b.branchName, volume: b.salesTotal + b.creditIssuedAmount, overdue: b.creditOverdue }))
+              .sort((a, b) => b.volume - a.volume)
+              .map((b, i) => (
+                <div className={`branch-board-row${i === 0 ? " lead" : ""}`} key={b.name + i}>
+                  <span className="branch-board-rank">{["🥇", "🥈", "🥉"][i] ?? `#${i + 1}`}</span>
+                  <span className="branch-board-name">{b.name}</span>
+                  {b.overdue > 0 ? <span className="branch-board-flag">{naira(b.overdue)} overdue</span> : null}
+                  <strong className="branch-board-volume">{naira(b.volume)}</strong>
+                </div>
+              ))}
+          </div>
+          <p className="branch-board-note">Ranked by business volume (sales + credit issued).</p>
         </div>
       ) : null}
 
@@ -299,6 +323,26 @@ export default function BranchesPage() {
             </form>
           </div>
         </>
+      ) : null}
+
+      {activity.length > 0 ? (
+        <div className="pp-section">
+          <h2 className="pp-section-title">Recent activity</h2>
+          <div className="branch-activity">
+            {activity.map((event) => (
+              <div className="branch-activity-row" key={event.id}>
+                <div className="branch-activity-dot" />
+                <div className="branch-activity-body">
+                  <strong>{event.label}</strong>
+                  <small>
+                    {event.actorName}
+                    {event.branchName ? ` · ${event.branchName}` : ""} · {new Date(event.createdAt).toLocaleString()}
+                  </small>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       ) : null}
     </AppShell>
   );

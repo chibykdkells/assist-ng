@@ -2348,6 +2348,19 @@ export async function getBusinessReport(accessToken: string) {
   return businessRequest<BusinessReport>(accessToken, "/business/reports");
 }
 
+export type BusinessActivityEvent = {
+  id: string;
+  action: string;
+  label: string;
+  actorName: string;
+  branchName: string | null;
+  createdAt: string;
+};
+
+export async function getBusinessActivity(accessToken: string) {
+  return businessRequest<{ events: BusinessActivityEvent[] }>(accessToken, "/business/activity");
+}
+
 export async function listBranches(accessToken: string) {
   return businessRequest<{ branches: BusinessBranch[]; canManage: boolean }>(accessToken, "/business/branches");
 }

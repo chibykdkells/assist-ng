@@ -109,6 +109,7 @@ import { BankLinkCard, DebtorsScreen, groupIntoDebtors } from "./src/screens/deb
 import { CustomersScreen } from "./src/screens/customers-screen";
 import {
   BranchesScreen,
+  type MobileActivityEvent,
   type MobileBranch,
   type MobileBranchApproval,
   type MobileBusinessReport,
@@ -349,6 +350,7 @@ function AppContent() {
   const [businessStaff, setBusinessStaff] = useState<MobileStaff[]>([]);
   const [businessCanManage, setBusinessCanManage] = useState(false);
   const [businessApprovals, setBusinessApprovals] = useState<MobileBranchApproval[]>([]);
+  const [businessActivity, setBusinessActivity] = useState<MobileActivityEvent[]>([]);
   const [branchBusy, setBranchBusy] = useState(false);
   const [branchNotice, setBranchNotice] = useState<string | null>(null);
   const [newStaffLogin, setNewStaffLogin] = useState<string | null>(null);
@@ -1605,13 +1607,15 @@ function AppContent() {
 
   async function loadBranchData(accessToken: string) {
     try {
-      const [report, branchList] = await Promise.all([
+      const [report, branchList, activityList] = await Promise.all([
         getBusinessReportApi(accessToken),
-        listBranchesApi(accessToken)
+        listBranchesApi(accessToken),
+        getBusinessActivityApi(accessToken)
       ]);
       setBusinessReport(report);
       setBusinessBranches(branchList.branches);
       setBusinessCanManage(branchList.canManage);
+      setBusinessActivity(activityList.events);
       if (branchList.canManage) {
         const [staffList, approvalList] = await Promise.all([
           listBusinessStaffApi(accessToken),
@@ -2050,6 +2054,7 @@ function AppContent() {
                   branches={businessBranches}
                   staff={businessStaff}
                   approvals={businessApprovals}
+                  activity={businessActivity}
                   canManage={businessCanManage}
                   isSubmitting={branchBusy}
                   notice={branchNotice}
@@ -8300,6 +8305,10 @@ async function payContribution(accessToken: string, cycleId: string) {
 
 async function getBusinessReportApi(accessToken: string) {
   return apiRequest<MobileBusinessReport>("/business/reports", { accessToken });
+}
+
+async function getBusinessActivityApi(accessToken: string) {
+  return apiRequest<{ events: MobileActivityEvent[] }>("/business/activity", { accessToken });
 }
 
 async function listBranchesApi(accessToken: string) {
