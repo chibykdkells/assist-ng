@@ -1,8 +1,8 @@
-# Assist NG Project Execution Pack
+# Assist Project Execution Pack
 
 This repository contains the project execution documents derived from `ASSIST ATS DOCUMENTATION.pdf`.
 
-Assist NG is a financial trust, contribution, and cooperative infrastructure platform. It is not a bank, lender, or savings institution. The MVP focuses on rotational contribution groups, wallet-backed collections, verification, Trust Score, governance, notifications, and admin controls.
+Assist is a financial trust, contribution, and cooperative infrastructure platform. It is not a bank, lender, or savings institution. The MVP focuses on rotational contribution groups, wallet-backed collections, verification, Trust Score, governance, notifications, and admin controls.
 
 ## Documents
 
@@ -55,6 +55,9 @@ Assist NG is a financial trust, contribution, and cooperative infrastructure pla
 - [Slice 42: Web Trust Profile (Desktop Reflow) and Stitch Generation Attempt](docs/51-slice-42-web-trust-profile-and-stitch-generation-attempt.md)
 - [Slice 43: Web Routing, Real Signup, and PayPal-Style Page Restructure](docs/52-slice-43-web-routing-and-paypal-restructure.md)
 - [Slice 44: Mobile Navigation Shell Extraction](docs/53-slice-44-mobile-navigation-shell.md)
+- [Fintapay + Mono Integration Plan](docs/54-fintapay-mono-integration-plan.md)
+- [Debtor Conversion Funnel](docs/55-debtor-conversion-funnel.md)
+- [Business Accounts and Verification](docs/56-business-accounts-and-verification.md)
 
 ## Repository Structure
 

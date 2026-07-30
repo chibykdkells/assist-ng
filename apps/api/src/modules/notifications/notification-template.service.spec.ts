@@ -28,8 +28,8 @@ describe("NotificationTemplateService", () => {
         key: "CONTRIBUTION_PAID"
       })
     ).toEqual({
-      title: "Assist NG contribution",
-      body: "Your Assist NG contribution payment has been recorded."
+      title: "Assist contribution",
+      body: "Your Assist contribution payment has been recorded."
     });
   });
 
@@ -41,7 +41,7 @@ describe("NotificationTemplateService", () => {
     expect(groupStarted).toMatchObject({
       key: "GROUP_STARTED",
       sampleVariables: {
-        groupName: "Assist NG Demo Group"
+        groupName: "Assist Demo Group"
       }
     });
     expect(groupStarted?.variables[0]).toMatchObject({

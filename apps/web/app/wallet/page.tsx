@@ -25,21 +25,27 @@ function describeTransaction(tx: { type: string; label?: string; providerReferen
 }
 
 function txIcon(label: string) {
-  if (label.startsWith("Deposit")) return "↓";
+  if (label.startsWith("Deposit") || label.includes("funding")) return "↓";
   if (label.startsWith("Withdraw")) return "↑";
   if (label.includes("Payout")) return "★";
   if (label.includes("Recovery")) return "↻";
-  if (label.includes("Lending")) return "↔";
+  if (label.includes("Rent")) return "⌂";
+  if (label.includes("Installment")) return "▤";
+  if (label.includes("Salary")) return "₦";
+  if (label.includes("Service")) return "◫";
+  if (label.includes("Agreement")) return "↔";
+  if (label.includes("Lending") || label.includes("Loan")) return "↔";
   if (label.includes("Trade")) return "▤";
   return "•";
 }
 
 function txTone(label: string): "deposit" | "withdrawal" | "success" | "warning" | "lending" | "office" | "neutral" {
-  if (label.startsWith("Deposit")) return "deposit";
+  if (label.startsWith("Deposit") || label.includes("funding")) return "deposit";
   if (label.startsWith("Withdraw")) return "withdrawal";
-  if (label.includes("Payout")) return "success";
+  if (label.includes("Payout") || label.includes("received") || label.includes("repaid")) return "success";
   if (label.includes("Recovery")) return "warning";
-  if (label.includes("Lending")) return "lending";
+  if (label.includes("Rent") || label.includes("Installment") || label.includes("Salary") || label.includes("Service") || label.includes("Agreement")) return "office";
+  if (label.includes("Lending") || label.includes("Loan")) return "lending";
   if (label.includes("Trade")) return "office";
   return "neutral";
 }
@@ -213,7 +219,7 @@ export default function WalletPage() {
               <p className="wallet-action-panel-hint">
                 {activeAction === "deposit"
                   ? "Funds will reflect immediately in your wallet."
-                  : "Withdrawals settle to the bank account linked to your ASSIST wallet."}
+                  : "Withdrawals settle to the bank account linked to your Assist wallet."}
               </p>
               <label className="wallet-amount-field">
                 <span>Amount</span>

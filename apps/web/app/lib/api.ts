@@ -1,10 +1,14 @@
 import type {
   ApiEnvelope,
   BusinessCatalogListResponse,
+  BusinessProfileResponse,
+  CatalogImportResponse,
   CustomersListResponse,
   DocumentsListResponse,
   RecordDocumentResponse,
   AssistScoreResponse,
+  PublicTrustProfileResponse,
+  TrustSearchResponse,
   AuditAction,
   CommunitySignalType,
   CommunityTrustSignalResponse,
@@ -60,6 +64,10 @@ import type {
   AdminReportsListResponse,
   P2PAgreementActionResponse,
   P2PAgreementCreateResponse,
+  P2PAgreementType,
+  P2PPaymentMethod,
+  P2PRepaymentSummary,
+  P2PScheduleFrequency,
   P2PAgreementDetailResponse,
   P2PAgreementsMineListResponse,
   P2PAgreementsOversightListResponse,
@@ -683,13 +691,13 @@ export async function createWallet(accessToken: string, input?: CreateWalletPayl
       "Content-Type": "application/json"
     },
     body: JSON.stringify(input ?? {
-      firstName: "Assist NG",
+      firstName: "Assist",
       lastName: "Admin",
       dateOfBirth: "1990-01-01",
       state: "Lagos",
       lga: "Ikeja",
       city: "Ikeja",
-      address: "1 Assist NG Way, Ikeja"
+      address: "1 Assist Way, Ikeja"
     })
   });
 
@@ -1343,14 +1351,23 @@ export async function resolveReport(
 }
 
 export type CreateP2PAgreementPayload = {
+  agreementType?: P2PAgreementType;
   borrowerEmail?: string;
   borrowerName?: string;
+  /** Per-period amount for scheduled types; the whole sum for one-off types. */
   principalAmount: number;
+  interestEnabled?: boolean;
   interestAmount?: number;
+  subjectReference?: string;
+  depositAmount?: number;
+  scheduleFrequency?: P2PScheduleFrequency;
+  periodCount?: number;
+  startAt?: string;
   purpose?: string;
   governingLawCountry?: string;
   agreementDocumentBody?: string;
-  dueAt: string;
+  /** Omitted for scheduled types — the API derives it from the last period. */
+  dueAt?: string;
   borrowerPhone?: string;
   borrowerWhatsappOptIn?: boolean;
 };
@@ -1462,27 +1479,70 @@ export async function cancelP2PAgreement(accessToken: string, agreementId: strin
   return payload.data;
 }
 
-export async function repayP2PAgreement(accessToken: string, agreementId: string, amount: number) {
+export type MakeP2PPaymentInput = {
+  amount: number;
+  method?: P2PPaymentMethod;
+  payerReference?: string;
+  paidAt?: string;
+};
+
+/** The repay response carries the payment (for a receipt) plus, for a reported
+ *  off-platform payment, the share token the payer sends to the payee. */
+export type MakeP2PPaymentResult = P2PAgreementActionResponse & {
+  repayment?: P2PRepaymentSummary;
+  shareToken?: string | null;
+};
+
+export async function repayP2PAgreement(
+  accessToken: string,
+  agreementId: string,
+  input: number | MakeP2PPaymentInput
+) {
+  const payload: MakeP2PPaymentInput = typeof input === "number" ? { amount: input } : input;
   const response = await fetch(`${apiBaseUrl}/p2p-agreements/${agreementId}/repay`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ amount, idempotencyKey: `web-p2p-repay-${Date.now()}` })
+    body: JSON.stringify({ ...payload, idempotencyKey: `web-p2p-repay-${Date.now()}` })
   });
 
-  const payload = (await response.json()) as ApiEnvelope<P2PAgreementActionResponse>;
+  const body = (await response.json()) as ApiEnvelope<MakeP2PPaymentResult>;
 
-  if (!response.ok || payload.error) {
-    throw new Error(payload.error?.message ?? "Unable to make repayment.");
+  if (!response.ok || body.error) {
+    throw new Error(body.error?.message ?? "Unable to make payment.");
   }
 
-  if (!payload.data) {
-    throw new Error("The API returned an empty agreement response.");
+  if (!body.data) {
+    throw new Error("The API returned an empty payment response.");
   }
 
-  return payload.data;
+  return body.data;
+}
+
+export async function confirmP2PRepayment(accessToken: string, repaymentId: string) {
+  const response = await fetch(`${apiBaseUrl}/p2p-agreements/repayments/${repaymentId}/confirm`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const body = (await response.json()) as ApiEnvelope<MakeP2PPaymentResult>;
+  if (!response.ok || body.error) {
+    throw new Error(body.error?.message ?? "Unable to confirm payment.");
+  }
+  return body.data;
+}
+
+export async function disputeP2PRepayment(accessToken: string, repaymentId: string) {
+  const response = await fetch(`${apiBaseUrl}/p2p-agreements/repayments/${repaymentId}/dispute`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const body = (await response.json()) as ApiEnvelope<MakeP2PPaymentResult>;
+  if (!response.ok || body.error) {
+    throw new Error(body.error?.message ?? "Unable to dispute payment.");
+  }
+  return body.data;
 }
 
 export async function evaluateP2PAgreement(accessToken: string, agreementId: string) {
@@ -1567,6 +1627,46 @@ export async function lookupTradeCreditBuyer(accessToken: string, email: string)
 
   if (!payload.data) {
     throw new Error("The API returned an empty buyer lookup response.");
+  }
+
+  return payload.data;
+}
+
+export async function lookupP2PBorrower(accessToken: string, email: string) {
+  const response = await fetch(`${apiBaseUrl}/p2p-agreements/lookup-borrower?email=${encodeURIComponent(email)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<Record<string, unknown>>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to look up borrower.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty borrower lookup response.");
+  }
+
+  return payload.data;
+}
+
+export async function lookupP2PBorrowerByType(accessToken: string, email: string, type: string) {
+  const response = await fetch(`${apiBaseUrl}/p2p-agreements/lookup-borrower-by-type?email=${encodeURIComponent(email)}&type=${encodeURIComponent(type)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  const payload = (await response.json()) as ApiEnvelope<any>;
+
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to look up borrower.");
+  }
+
+  if (!payload.data) {
+    throw new Error("The API returned an empty borrower lookup response.");
   }
 
   return payload.data;
@@ -1836,7 +1936,7 @@ export async function inviteGroupMember(accessToken: string, groupId: string, em
     },
     body: JSON.stringify({
       email,
-      message: "Join this Assist NG contribution group."
+      message: "Join this Assist contribution group."
     })
   });
 
@@ -2013,13 +2113,42 @@ export async function getMyAssistScore(accessToken: string) {
   const payload = (await response.json()) as ApiEnvelope<AssistScoreResponse>;
 
   if (!response.ok || payload.error) {
-    throw new Error(payload.error?.message ?? "Unable to load Trust Score.");
+    throw new Error(payload.error?.message ?? "Unable to load Trust Profile.");
   }
 
   if (!payload.data) {
-    throw new Error("The API returned an empty Trust Score response.");
+    throw new Error("The API returned an empty Trust Profile response.");
   }
 
+  return payload.data;
+}
+
+export async function searchTrustProfiles(accessToken: string, query: string) {
+  const response = await fetch(`${apiBaseUrl}/trust/search?q=${encodeURIComponent(query)}`, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const payload = (await response.json()) as ApiEnvelope<TrustSearchResponse>;
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to search Trust Profiles.");
+  }
+  return payload.data ?? { results: [] };
+}
+
+export async function getPublicTrustProfile(accessToken: string | undefined, handle: string) {
+  const headers: HeadersInit = {};
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const response = await fetch(`${apiBaseUrl}/trust/profile/${encodeURIComponent(handle)}`, {
+    headers
+  });
+  const payload = (await response.json()) as ApiEnvelope<PublicTrustProfileResponse>;
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message ?? "Unable to load this Trust Profile.");
+  }
+  if (!payload.data) {
+    throw new Error("The API returned an empty Trust Profile response.");
+  }
   return payload.data;
 }
 
@@ -2148,11 +2277,11 @@ export async function getUserAssistScore(accessToken: string, userId: string) {
   const payload = (await response.json()) as ApiEnvelope<AssistScoreResponse>;
 
   if (!response.ok || payload.error) {
-    throw new Error(payload.error?.message ?? "Unable to load member Trust Score.");
+    throw new Error(payload.error?.message ?? "Unable to load member Trust Profile.");
   }
 
   if (!payload.data) {
-    throw new Error("The API returned an empty member Trust Score response.");
+    throw new Error("The API returned an empty member Trust Profile response.");
   }
 
   return payload.data;
@@ -2236,6 +2365,46 @@ export async function listBusinessCatalog(accessToken: string, q?: string) {
     throw new Error("The API returned an empty catalog response.");
   }
 
+  return payload.data;
+}
+
+export async function getBusinessProfile(accessToken: string) {
+  const response = await fetch(`${apiBaseUrl}/business-profile/me`, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const payload = (await response.json()) as ApiEnvelope<BusinessProfileResponse>;
+  if (!response.ok || payload.error || !payload.data) {
+    throw new Error(payload.error?.message ?? "Unable to load business profile.");
+  }
+  return payload.data;
+}
+
+export async function updateBusinessProfile(
+  accessToken: string,
+  input: { businessName?: string; cacNumber?: string; address?: string; logo?: string }
+) {
+  const response = await fetch(`${apiBaseUrl}/business-profile/me`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input)
+  });
+  const payload = (await response.json()) as ApiEnvelope<BusinessProfileResponse>;
+  if (!response.ok || payload.error || !payload.data) {
+    throw new Error(payload.error?.message ?? "Unable to update business profile.");
+  }
+  return payload.data;
+}
+
+export async function importBusinessCatalog(accessToken: string, csv: string) {
+  const response = await fetch(`${apiBaseUrl}/business-catalog/import`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ csv })
+  });
+  const payload = (await response.json()) as ApiEnvelope<CatalogImportResponse>;
+  if (!response.ok || payload.error || !payload.data) {
+    throw new Error(payload.error?.message ?? "Unable to import products.");
+  }
   return payload.data;
 }
 

@@ -62,7 +62,7 @@ const templateCatalog: TemplateCatalogEntry[] = [
       NotificationChannel.SMS,
       NotificationChannel.PUSH
     ],
-    variables: [{ key: "groupName", example: "Assist NG Demo Group", required: true }]
+    variables: [{ key: "groupName", example: "Assist Demo Group", required: true }]
   },
   {
     key: "COMMUNITY_ENDORSEMENT_RECEIVED",
@@ -186,8 +186,8 @@ const enNgTemplates: LocaleTemplates = {
       body: "{{groupName}} is now active."
     },
     SMS: {
-      title: "Assist NG group active",
-      body: "{{groupName}} is active on Assist NG."
+      title: "Assist group active",
+      body: "{{groupName}} is active on Assist."
     }
   },
   COMMUNITY_ENDORSEMENT_RECEIVED: {
@@ -196,8 +196,8 @@ const enNgTemplates: LocaleTemplates = {
       body: "A group peer endorsed your community trust."
     },
     SMS: {
-      title: "Assist NG endorsement",
-      body: "A group peer endorsed your Assist NG community trust."
+      title: "Assist endorsement",
+      body: "A group peer endorsed your Assist community trust."
     }
   },
   COMMUNITY_CONCERN_RECORDED: {
@@ -206,7 +206,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "A group peer recorded a community trust concern."
     },
     SMS: {
-      title: "Assist NG concern",
+      title: "Assist concern",
       body: "A group peer recorded a community trust concern."
     }
   },
@@ -216,8 +216,8 @@ const enNgTemplates: LocaleTemplates = {
       body: "Your contribution payment has been recorded."
     },
     SMS: {
-      title: "Assist NG contribution",
-      body: "Your Assist NG contribution payment has been recorded."
+      title: "Assist contribution",
+      body: "Your Assist contribution payment has been recorded."
     }
   },
   RECOVERY_PAYMENT_RECORDED: {
@@ -226,7 +226,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "Your recovery payment has been recorded for this cycle."
     },
     SMS: {
-      title: "Assist NG recovery",
+      title: "Assist recovery",
       body: "Your recovery payment has been recorded."
     }
   },
@@ -236,7 +236,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "This cycle has entered its grace period."
     },
     SMS: {
-      title: "Assist NG grace period",
+      title: "Assist grace period",
       body: "Your contribution cycle is now in grace period."
     }
   },
@@ -246,7 +246,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "A default was recorded after this cycle grace period expired."
     },
     SMS: {
-      title: "Assist NG default recorded",
+      title: "Assist default recorded",
       body: "A contribution default was recorded after grace period expiry."
     }
   },
@@ -256,7 +256,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "Your group payout has been completed."
     },
     SMS: {
-      title: "Assist NG payout",
+      title: "Assist payout",
       body: "Your group payout has been completed."
     }
   },
@@ -266,8 +266,8 @@ const enNgTemplates: LocaleTemplates = {
       body: "A governance vote on payout order is now open in your group."
     },
     SMS: {
-      title: "Assist NG vote opened",
-      body: "A governance vote is open in your Assist NG group."
+      title: "Assist vote opened",
+      body: "A governance vote is open in your Assist group."
     }
   },
   GOVERNANCE_VOTE_COMPLETED: {
@@ -276,8 +276,8 @@ const enNgTemplates: LocaleTemplates = {
       body: "The governance vote in your group was {{outcome}}."
     },
     SMS: {
-      title: "Assist NG vote completed",
-      body: "Your Assist NG group governance vote was {{outcome}}."
+      title: "Assist vote completed",
+      body: "Your Assist group governance vote was {{outcome}}."
     }
   },
   MEMBER_EXIT_RESOLVED: {
@@ -286,7 +286,7 @@ const enNgTemplates: LocaleTemplates = {
       body: "The exceptional exit vote for {{memberName}} resolved: {{outcome}}."
     },
     SMS: {
-      title: "Assist NG exit vote resolved",
+      title: "Assist exit vote resolved",
       body: "Exceptional exit vote for {{memberName}} resolved: {{outcome}}."
     }
   }

@@ -42,7 +42,7 @@ export default function SignInPage() {
         <div className="brand-block">
           <span className="brand-mark">A</span>
           <span>
-            <strong>ASSIST NG</strong>
+            <strong>Assist</strong>
             <small>Financial Trust Infrastructure for Everyday Finance</small>
           </span>
         </div>
@@ -81,7 +81,7 @@ export default function SignInPage() {
         <form className="auth-form" onSubmit={onSubmit}>
           <div>
             <p className="eyebrow">WELCOME BACK</p>
-            <h2>Sign in to ASSIST</h2>
+            <h2>Sign in to Assist</h2>
             <p className="auth-helper">
               Access your ATS score, wallet, trust profile, groups, and verification history.
             </p>
@@ -129,7 +129,7 @@ export default function SignInPage() {
           </Link>
         </form>
         <p style={{ color: "var(--on-surface-variant)", fontSize: 13, margin: 0 }}>
-          New to ASSIST? <Link href="/signup" style={{ color: "var(--primary)", fontWeight: 800 }}>Create an account</Link>
+          New to Assist? <Link href="/signup" style={{ color: "var(--primary)", fontWeight: 800 }}>Create an account</Link>
         </p>
       </section>
     </main>

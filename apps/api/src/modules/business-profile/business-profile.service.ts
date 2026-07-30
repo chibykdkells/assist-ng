@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -28,10 +28,15 @@ export class BusinessProfileService {
 
   async update(
     userId: string,
-    input: { businessName?: string; cacNumber?: string; address?: string }
+    input: { businessName?: string; cacNumber?: string; address?: string; logo?: string | null }
   ) {
     const existing = await this.prisma.businessProfile.findUnique({ where: { userId } });
     const cacNumber = input.cacNumber?.trim().toUpperCase() || undefined;
+    // logo: a data URL to set, "" or null to clear, undefined to leave as-is.
+    const logo = input.logo === undefined ? undefined : input.logo?.trim() || null;
+    if (typeof logo === "string" && !logo.startsWith("data:image/")) {
+      throw new BadRequestException("Logo must be an image.");
+    }
 
     // Mock verification, same convention as identity/OTP in this environment:
     // a well-formed CAC number verifies immediately. The real integration is
@@ -45,6 +50,7 @@ export class BusinessProfileService {
         ...(input.businessName ? { businessName: input.businessName.trim() } : {}),
         ...(cacNumber ? { cacNumber } : {}),
         ...(input.address !== undefined ? { address: input.address.trim() || null } : {}),
+        ...(logo !== undefined ? { logo } : {}),
         ...(becomesVerified && !existing?.verifiedAt ? { verifiedAt: new Date() } : {})
       },
       create: {
@@ -52,6 +58,7 @@ export class BusinessProfileService {
         businessName: input.businessName?.trim() || "My Business",
         cacNumber,
         address: input.address?.trim() || null,
+        logo: logo ?? null,
         verifiedAt: becomesVerified ? new Date() : null
       }
     });
@@ -82,12 +89,14 @@ export class BusinessProfileService {
     businessName: string;
     cacNumber: string | null;
     address: string | null;
+    logo?: string | null;
     verifiedAt: Date | null;
   }) {
     return {
       businessName: profile.businessName,
       cacNumber: profile.cacNumber,
       address: profile.address,
+      logo: profile.logo ?? null,
       verified: Boolean(profile.verifiedAt),
       verifiedAt: profile.verifiedAt?.toISOString() ?? null
     };

@@ -54,7 +54,8 @@ export type AtsEventType =
   | "DEFAULT"
   | "RECOVERY"
   | "COMMUNITY_ENDORSEMENT"
-  | "COMMUNITY_CONCERN";
+  | "COMMUNITY_CONCERN"
+  | "DEAL_COMPLETED";
 
 export type CommunitySignalType = "ENDORSEMENT" | "CONCERN";
 
@@ -74,6 +75,8 @@ export function atsEventLabel(eventType: AtsEventType): string {
       return "Someone vouched for you";
     case "COMMUNITY_CONCERN":
       return "A concern was raised";
+    case "DEAL_COMPLETED":
+      return "Completed a deal you provided";
     default:
       return String(eventType).replace(/_/g, " ").toLowerCase();
   }
@@ -94,6 +97,8 @@ export function atsEventPoints(eventType: AtsEventType, storedPoints: number): n
       return 12;
     case "COMMUNITY_CONCERN":
       return -30;
+    case "DEAL_COMPLETED":
+      return 25;
     default:
       return storedPoints;
   }
@@ -263,6 +268,9 @@ export type WalletTransactionCategory =
   | "CONTRIBUTION_PAYOUT"
   | "LENDING_DISBURSEMENT"
   | "LENDING_PAYBACK"
+  // Payments on non-lending agreements (rent, installment, service, salary
+  // advance) — the specific kind is in the transaction's label.
+  | "AGREEMENT_PAYMENT"
   | "TRADE_CREDIT_PAYBACK"
   | "CREDIT"
   | "DEBIT";
@@ -926,7 +934,9 @@ export type PublicAssistScoreEvent = {
   createdAt: string;
 };
 
-export type TrustTierKey = "BUILDING" | "TRUSTED" | "RELIABLE" | "PILLAR" | "GUARDIAN";
+// Trust Profile levels (renamed from the old BUILDING…GUARDIAN tiers). These are
+// the plain-English "journey" stages a member climbs as their score grows.
+export type TrustTierKey = "NEW" | "GROWING" | "ESTABLISHED" | "TRUSTED" | "PREMIER";
 
 export type TrustTier = {
   key: TrustTierKey;
@@ -935,11 +945,107 @@ export type TrustTier = {
   max: number;
 };
 
-// Trust Score v2 is a 0–1000 scale: base 300 + up to 700 earnable across five
-// components, hard-floored at 250 (a default dents but never traps).
+// Current Credit Commitments — a privacy-safe band describing how many active
+// financial obligations a member is currently carrying (loans to repay, goods
+// taken on credit, active contribution groups). Never exposes amounts, lenders,
+// or balances — only the commitment level.
+export type CreditCommitmentLevel = "MINIMAL" | "LOW" | "MODERATE" | "HIGH" | "VERY_HIGH";
+
+export type CreditCommitments = {
+  level: CreditCommitmentLevel;
+  label: string;
+  description: string;
+  activeCount: number;
+};
+
+// Recommendations Engine — plain-English, dynamically generated verdicts about a
+// Trust Profile. Assist informs, it never decides: these describe characteristics
+// ("Suitable for moderate credit arrangements"), never Approved/Rejected.
+export type TrustRecommendationTone = "positive" | "neutral" | "caution";
+
+export type TrustRecommendation = {
+  tone: TrustRecommendationTone;
+  text: string;
+};
+
+// Improve My Trust — an actionable step the member can take to raise their score,
+// each with why it matters, the reward, and a rough effort estimate.
+export type TrustImprovement = {
+  id: string;
+  title: string;
+  reason: string;
+  points: number;
+  effort: string;
+};
+
+export type TrustProfileKind = "INDIVIDUAL" | "BUSINESS";
+
+// Financial Capacity band — derived from bank signals (Mono), never exposes income.
+export type FinancialCapacityLevel = "VERY_LOW" | "LOW" | "MODERATE" | "HIGH" | "VERY_HIGH";
+
+export type FinancialCapacity = {
+  level: FinancialCapacityLevel;
+  label: string;
+  description: string;
+};
+
+// Standing Order status and detail — mandate authorization for auto-repayment.
+export type StandingOrderStatus = "PENDING" | "ACTIVE" | "COMPLETED" | "FAILED" | "CANCELLED" | "NOT_ENABLED";
+
+export type StandingOrderDetail = {
+  id: string;
+  agreementId: string;
+  amount: number;
+  frequency: string;
+  status: StandingOrderStatus;
+  authorizedAt: string | null;
+};
+
+// The public, privacy-safe Trust Profile others see — the shareable "financial
+// passport". Never carries amounts, balances, lenders, or transaction history:
+// trust indicators only.
+export type PublicTrustProfile = {
+  assistId: string;
+  displayName: string;
+  initials: string;
+  kind: TrustProfileKind;
+  verified: boolean;
+  verificationLabel: string;
+  memberSince: string;
+  financialTrust: { score: number; tier: TrustTier };
+  creditCommitments: CreditCommitments;
+  recommendations: TrustRecommendation[];
+  financialCapacity: FinancialCapacity;
+  standingOrder: StandingOrderStatus;
+};
+
+export type PublicTrustProfileResponse = { profile: PublicTrustProfile };
+
+// A privacy-safe search result card. Score/commitments come from the last
+// persisted calculation (no per-result recompute), so they may read null for a
+// brand-new profile that has never been calculated.
+export type TrustSearchResult = {
+  userId: string;
+  assistId: string | null;
+  displayName: string;
+  initials: string;
+  kind: TrustProfileKind;
+  verified: boolean;
+  financialTrust: { score: number | null; tierName: string | null };
+  creditCommitments: { level: CreditCommitmentLevel; label: string } | null;
+  memberSince: string;
+};
+
+export type TrustSearchResponse = { results: TrustSearchResult[] };
+
+// Trust Profile score is a 0–1000 scale: base 300 + up to 700 earnable across
+// five components, hard-floored at 250 (a default dents but never traps). Every
+// transaction now scores both sides — the payer builds payment history, and the
+// party who provided the money/goods/service earns for completing the deal.
 export type AssistScoreResponse = {
   score: {
     userId: string;
+    assistId: string;
     score: number;
     confidence: AtsConfidence;
     verificationLevel: VerificationLevel;
@@ -947,6 +1053,10 @@ export type AssistScoreResponse = {
     tier: TrustTier;
     nextTier: TrustTier | null;
     pointsToNextTier: number;
+    creditCommitments: CreditCommitments;
+    recommendations: TrustRecommendation[];
+    improvements: TrustImprovement[];
+    financialCapacity: FinancialCapacity;
     components: {
       identityWallet: number;
       contributionReliability: number;
@@ -1065,15 +1175,53 @@ export type ReportActionResponse = {
 
 export type P2PAgreementStatus = "PROPOSED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "COMPLETED" | "DEFAULTED";
 
+/**
+ * Agreements span sectors, not just lending: trust is built by paying rent,
+ * clearing installments and delivering contracted work too. Across every type,
+ * `lenderId` is the party owed (landlord/seller/employer) and `borrowerId` the
+ * party who owes (tenant/buyer/employee).
+ */
+export type P2PAgreementType = "LENDING" | "RENT" | "SERVICE" | "INSTALLMENT" | "SALARY_ADVANCE";
+
+/** ANNUAL leads for rent: Nigerian rent is paid yearly and upfront. */
+export type P2PScheduleFrequency = "ONE_OFF" | "MONTHLY" | "QUARTERLY" | "ANNUAL";
+
+export type P2PScheduleStatus = "DUE" | "PAID" | "LATE" | "MISSED";
+
+/** One dated obligation — year two of a tenancy, month three of an installment plan. */
+export type P2PSchedulePeriod = {
+  id: string;
+  sequence: number;
+  amountDue: number;
+  amountPaid: number;
+  outstanding: number;
+  dueAt: string;
+  periodStart: string;
+  periodEnd: string;
+  status: P2PScheduleStatus;
+  paidAt: string | null;
+  settledOnTime: boolean | null;
+};
+
 export type PublicP2PAgreement = {
   id: string;
+  agreementType: P2PAgreementType;
   lenderId: string;
   borrowerId: string;
+  /** Per-period amount for scheduled types; the whole sum for one-off types. */
   principalAmount: number;
+  /** Lender opted in to charge interest (lending only). */
+  interestEnabled: boolean;
   interestAmount: number;
   totalRepayable: number;
   repaidTotal: number;
   outstanding: number;
+  /** Property address, goods, scope of work or role, depending on the type. */
+  subjectReference: string | null;
+  depositAmount: number | null;
+  scheduleFrequency: P2PScheduleFrequency;
+  periodCount: number;
+  startAt: string | null;
   purpose: string | null;
   governingLawCountry: string;
   agreementDocumentTitle: string | null;
@@ -1108,10 +1256,44 @@ export type P2PAgreementsMineListResponse = {
   agreements: PublicP2PAgreement[];
 };
 
+export type P2PPaymentMethod = "WALLET" | "BANK_TRANSFER" | "CASH" | "OTHER";
+
+/**
+ * WITNESSED — moved through Assist's ledger, so the receipt is real evidence.
+ * PENDING — reported as paid outside Assist, awaiting the payee's confirmation;
+ * settles and scores nothing until confirmed. CONFIRMED / DISPUTED — the payee's
+ * verdict on a reported payment.
+ */
+export type P2PPaymentConfirmation = "WITNESSED" | "PENDING" | "CONFIRMED" | "DISPUTED";
+
 export type P2PRepaymentSummary = {
   id: string;
   amount: number;
+  method: P2PPaymentMethod;
+  confirmation: P2PPaymentConfirmation;
+  receiptNumber: string | null;
+  payerReference: string | null;
+  confirmedAt: string | null;
+  disputedAt: string | null;
   paidAt: string;
+};
+
+/** Token-gated receipt an off-platform payee sees from the WhatsApp link. */
+export type P2PPublicReceiptResponse = {
+  receiptNumber: string | null;
+  amount: number;
+  method: P2PPaymentMethod;
+  confirmation: P2PPaymentConfirmation;
+  paidAt: string;
+  payerReference: string | null;
+  payerName: string;
+  payeeName: string;
+  payerRole: string;
+  payeeRole: string;
+  agreementType: P2PAgreementType;
+  documentTitle: string;
+  subjectReference: string | null;
+  canConfirm: boolean;
 };
 
 export type P2PAgreementDetailResponse = {
@@ -1120,12 +1302,15 @@ export type P2PAgreementDetailResponse = {
   lenderEmail: string | null;
   borrowerName: string;
   borrowerEmail: string | null;
+  schedule: P2PSchedulePeriod[];
   repayments: P2PRepaymentSummary[];
 };
 
 export type P2PPublicViewResponse = {
   agreement: {
     id: string;
+    agreementType: P2PAgreementType;
+    subjectReference: string | null;
     lenderName: string;
     borrowerFirstName: string;
     borrowerOnAssist: boolean;
@@ -1151,6 +1336,13 @@ export type P2PPublicViewResponse = {
 
 export type P2PAgreementActionResponse = {
   agreement: PublicP2PAgreement;
+  nextStep?: string;
+};
+
+/** repay()/confirm() also return the affected payment, so the UI can offer a receipt. */
+export type P2PRepaymentActionResponse = {
+  agreement?: PublicP2PAgreement;
+  repayment: P2PRepaymentSummary;
   nextStep?: string;
 };
 
@@ -1213,6 +1405,25 @@ export type TradeCreditBuyerLookupResponse = {
   verificationLevel: VerificationLevel;
   assistScore: number;
   confidence: AtsConfidence;
+  financialTrustTier: "NEW" | "GROWING" | "ESTABLISHED" | "TRUSTED" | "PREMIER";
+  onTimePaymentRate: number;
+  totalAgreements: number;
+  completedAgreements: number;
+  defaultedAgreements: number;
+  activeAgreements: number;
+};
+
+export type P2PBorrowerLookupResponse = {
+  borrowerName: string;
+  verificationLevel: VerificationLevel;
+  assistScore: number;
+  confidence: AtsConfidence;
+  financialTrustTier: "NEW" | "GROWING" | "ESTABLISHED" | "TRUSTED" | "PREMIER";
+  onTimePaymentRate: number;
+  totalAgreements: number;
+  completedAgreements: number;
+  defaultedAgreements: number;
+  activeAgreements: number;
 };
 
 export type TradeCreditAgreementCreateResponse = {
@@ -1248,12 +1459,21 @@ export type PublicBusinessProfile = {
   businessName: string;
   cacNumber: string | null;
   address: string | null;
+  /** Data URL of the business logo, shown on invoices and receipts. */
+  logo: string | null;
   verified: boolean;
   verifiedAt: string | null;
 };
 
 export type BusinessProfileResponse = {
   profile: PublicBusinessProfile | null;
+};
+
+/** Result of a bulk product CSV import into the catalog. */
+export type CatalogImportResponse = {
+  imported: number;
+  updated: number;
+  skipped: number;
 };
 
 export type CustomerSource = "MANUAL" | "INVOICE" | "INVOICE_SCAN" | "TRADE_CREDIT";
@@ -1443,3 +1663,11 @@ export type TradeCreditAgreementsOversightListResponse = {
 export type TradeCreditSendDueRemindersResponse = {
   remindersSent: number;
 };
+
+// Shared agreement-type UI spec (labels, placeholders, allowed cadences) used by
+// both the web and mobile create flows. Re-exported last: agreement-ui.ts only
+// type-imports from here, so there is no runtime cycle.
+export * from "./agreement-ui";
+
+// Brand identity + configurable primary domain (single source of truth).
+export * from "./brand";

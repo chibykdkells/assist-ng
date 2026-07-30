@@ -17,7 +17,7 @@ const baseSection: NavSection = {
   items: [
     { href: "/dashboard", label: "Home", icon: "⌂", tone: "software" },
     { href: "/wallet", label: "Wallet", icon: "₦", tone: "health" },
-    { href: "/trust", label: "Trust Score", icon: "✓", tone: "office" },
+    { href: "/trust", label: "Trust Profile", icon: "✓", tone: "office" },
   ],
 };
 
@@ -27,7 +27,7 @@ const businessOverviewSection: NavSection = {
   title: "Overview",
   items: [
     { href: "/dashboard", label: "Home", icon: "⌂", tone: "software" },
-    { href: "/trust", label: "Trust Score", icon: "✓", tone: "office" },
+    { href: "/trust", label: "Trust Profile", icon: "✓", tone: "office" },
   ],
 };
 
@@ -38,12 +38,14 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
       title: "Network",
       items: [
         { href: "/groups", label: "Groups", icon: "◉", tone: "food" },
-        { href: "/agreements", label: "Personal Lending", icon: "↔", tone: "office" },
+        // Not "Personal Lending" any more: the same flow now issues tenancy,
+        // service, installment and salary-advance agreements too.
+        { href: "/agreements", label: "Agreements", icon: "↔", tone: "office" },
       ],
     },
     {
-      title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
+      title: "Support",
+      items: [{ href: "/reports", label: "Support", icon: "!", tone: "transport" }],
     },
   ],
   BUSINESS: [
@@ -60,8 +62,8 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
       ],
     },
     {
-      title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
+      title: "Support",
+      items: [{ href: "/reports", label: "Support", icon: "!", tone: "transport" }],
     },
   ],
   COOPERATIVE: [
@@ -74,8 +76,8 @@ const sectionsByType: Record<AccountType, NavSection[]> = {
       ],
     },
     {
-      title: "Reports",
-      items: [{ href: "/reports", label: "My Reports", icon: "!", tone: "transport" }],
+      title: "Support",
+      items: [{ href: "/reports", label: "Support", icon: "!", tone: "transport" }],
     },
   ],
 };
@@ -245,7 +247,7 @@ export function AppShell({
   children: ReactNode;
   actions?: ReactNode;
 }) {
-  const { session, status } = useRequireSession();
+  const { session, status, hydrated } = useRequireSession();
   const { signOut } = useSession();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -259,7 +261,7 @@ export function AppShell({
   // of truth set at registration.
   const accountType = accountTypeFromRole(session?.user.role);
 
-  if (status === "loading" || !session) {
+  if (!hydrated || status === "loading" || !session) {
     return (
       <main className="shell">
         <div style={{ padding: 48, textAlign: "center", color: "var(--on-surface-variant)" }}>Loading…</div>
@@ -286,7 +288,7 @@ export function AppShell({
         </button>
         <div className="app-mobilebar-brand">
           <span className="brand-mark">A</span>
-          <strong>Assist NG</strong>
+          <strong>Assist</strong>
         </div>
         <NotificationBell accessToken={session.tokens.accessToken} />
       </div>
@@ -301,7 +303,7 @@ export function AppShell({
         <div className="brand-block">
           <span className="brand-mark">A</span>
           <span>
-            <strong>Assist NG</strong>
+            <strong>Assist</strong>
             <small>Trust Infrastructure</small>
           </span>
         </div>

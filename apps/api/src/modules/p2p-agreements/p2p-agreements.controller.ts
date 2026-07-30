@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { ok } from "../../common/api-response";
 import { AuthGuard, type AuthenticatedRequest } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
@@ -11,6 +11,16 @@ import { P2PAgreementsService } from "./p2p-agreements.service";
 @UseGuards(AuthGuard)
 export class P2PAgreementsController {
   constructor(private readonly p2pAgreementsService: P2PAgreementsService) {}
+
+  @Get("lookup-borrower")
+  async lookupBorrower(@Query("email") email: string) {
+    return ok(await this.p2pAgreementsService.lookupBorrower(email));
+  }
+
+  @Get("lookup-borrower-by-type")
+  async lookupBorrowerByType(@Query("email") email: string, @Query("type") type: string) {
+    return ok(await this.p2pAgreementsService.lookupBorrowerByType(email, type));
+  }
 
   @Post()
   async propose(
@@ -65,5 +75,23 @@ export class P2PAgreementsController {
     @Param("id") id: string
   ) {
     return ok(await this.p2pAgreementsService.evaluate(id, user.sub));
+  }
+
+  // Payee (the authenticated obligee) confirms or disputes a payment that was
+  // reported as made outside Assist.
+  @Post("repayments/:repaymentId/confirm")
+  async confirmRepayment(
+    @CurrentUser() user: AuthenticatedRequest["user"],
+    @Param("repaymentId") repaymentId: string
+  ) {
+    return ok(await this.p2pAgreementsService.confirmRepayment({ repaymentId, userId: user.sub }));
+  }
+
+  @Post("repayments/:repaymentId/dispute")
+  async disputeRepayment(
+    @CurrentUser() user: AuthenticatedRequest["user"],
+    @Param("repaymentId") repaymentId: string
+  ) {
+    return ok(await this.p2pAgreementsService.disputeRepayment({ repaymentId, userId: user.sub }));
   }
 }

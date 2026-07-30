@@ -1,12 +1,12 @@
-# Assist NG — Vision And Mission
+# Assist — Vision And Mission
 
-## What Assist NG Is
+## What Assist Is
 
-Assist NG is a Financial Trust Infrastructure Platform.
+Assist is a Financial Trust Infrastructure Platform.
 
-Assist NG does not primarily exist to manage contribution groups. Contribution groups are the first use case.
+Assist does not primarily exist to manage contribution groups. Contribution groups are the first use case.
 
-The core mission of Assist NG is to help people make informed financial trust decisions.
+The core mission of Assist is to help people make informed financial trust decisions.
 
 ## The Problem Being Solved
 
@@ -21,9 +21,9 @@ Every day people make financial decisions based on trust:
 
 Most of these decisions are based on personal relationships, assumptions, verbal promises, and informal reputation. There is no reliable way to verify whether someone is financially trustworthy before taking a risk.
 
-## The Assist NG Solution
+## The Assist Solution
 
-Assist NG provides tools that help users:
+Assist provides tools that help users:
 
 - Verify identity
 - Measure financial reliability
@@ -32,11 +32,11 @@ Assist NG provides tools that help users:
 - Track obligations
 - Recover defaults where authorized
 
-Assist NG enables users to trust with confidence instead of trusting blindly.
+Assist enables users to trust with confidence instead of trusting blindly.
 
 ## Core Value Proposition
 
-Assist NG answers the questions people ask before making financial decisions:
+Assist answers the questions people ask before making financial decisions:
 
 - Will my money be safe?
 - Will this person pay on time?
@@ -46,7 +46,7 @@ Assist NG answers the questions people ask before making financial decisions:
 
 ## The Trust Layer
 
-Assist NG creates a portable financial reputation system called the Assist Trust Score (ATS).
+Assist creates a portable financial reputation system called the Assist Trust Score (ATS).
 
 ATS measures:
 
@@ -72,14 +72,14 @@ Future use cases beyond the MVP are tracked in [docs/21-roadmap-future-use-cases
 
 ## Platform Positioning
 
-Assist NG is NOT:
+Assist is NOT:
 
 - A bank
 - A lender
 - A savings institution
 - A loan company
 
-Assist NG IS:
+Assist IS:
 
 - A Financial Trust Infrastructure Platform
 - A Reputation Layer for Informal Finance
@@ -88,11 +88,11 @@ Assist NG IS:
 
 ## One-Line Product Definition
 
-Assist NG helps people make informed financial trust decisions by verifying identity, measuring reliability, documenting commitments, and protecting financial relationships.
+Assist helps people make informed financial trust decisions by verifying identity, measuring reliability, documenting commitments, and protecting financial relationships.
 
 ## Engineering Principle
 
-Every feature added to Assist NG must answer at least one of these questions:
+Every feature added to Assist must answer at least one of these questions:
 
 1. Does it increase trust?
 2. Does it improve transparency?

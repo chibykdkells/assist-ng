@@ -207,12 +207,15 @@ export default function PublicP2PAgreementPage() {
                 ].map(([label, value, setter, type]) => (
                   <label key={label as string} style={{ display: "grid", gap: 5, color: palette.ink, fontSize: 12, fontWeight: 800 }}>
                     {label as string}
+                    {label !== "Password" && <span style={{fontSize: "10px", fontWeight: 600, color: palette.inkSoft}}>required</span>}
+                    {label === "Password" && <span style={{fontSize: "10px", fontWeight: 600, color: palette.inkSoft}}>optional - set later</span>}
                     <input
-                      required={label === "Email" || label === "Phone" || label === "Password"}
+                      required={label === "Email" || label === "Phone"}
                       minLength={label === "Password" ? 8 : undefined}
                       onChange={(event) => (setter as (next: string) => void)(event.target.value)}
                       type={type as string}
                       value={value as string}
+                      placeholder={label === "Password" ? "You can set this later on your dashboard" : undefined}
                       style={{ border: `1px solid ${palette.line}`, borderRadius: 10, fontSize: 14, minHeight: 42, padding: "0 12px" }}
                     />
                   </label>

@@ -217,6 +217,8 @@ body {
   padding: 32px clamp(16px, 4vw, 48px) 64px;
   background: var(--surface);
   min-width: 0;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 .app-main-header {
@@ -500,6 +502,29 @@ body {
   .app-main-header-tools .notification-bell-wrap {
     display: none;
   }
+
+  /* Ensure all grid layouts stack on mobile */
+  .pp-grid,
+  .groups-card-grid,
+  .dashboard-quick-grid,
+  .admin-kpi-grid,
+  .admin-exposure-grid,
+  .lending-card-grid,
+  .reports-category-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Reduce padding on list rows for mobile */
+  .pp-list-row {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  /* Ensure page containers don't overflow */
+  .pp-card,
+  .pp-card-hero {
+    padding: 20px;
+  }
 }
 
 .surface {
@@ -571,6 +596,18 @@ body {
   font-weight: 700;
   text-align: left;
   cursor: pointer;
+}
+
+.trust-section-accordion-trigger {
+  padding: 0;
+  font-size: 18px;
+  margin-bottom: 16px;
+}
+
+.trust-section-accordion-trigger .trust-accordion-chevron {
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
 }
 
 .trust-accordion-chevron {
@@ -1379,8 +1416,8 @@ body {
 
 .lending-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 12px;
 }
 
 .lending-card {
@@ -1404,10 +1441,10 @@ body {
 
 .lending-card-body {
   flex: 1;
-  padding: 18px 20px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 7px;
 }
 
 .lending-card-head {
@@ -1451,15 +1488,16 @@ body {
 }
 
 .lending-card-principal strong {
-  font-size: 26px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: -0.4px;
+  line-height: 1.1;
 }
 
 .lending-card-meta {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
 .lending-card-meta > div {
@@ -1477,7 +1515,7 @@ body {
 }
 
 .lending-card-meta strong {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--on-surface);
 }
@@ -1485,7 +1523,7 @@ body {
 .lending-card-progress {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .lending-card-progress-row {
@@ -1497,10 +1535,19 @@ body {
 }
 
 .lending-card-track {
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: var(--surface-container);
   overflow: hidden;
+}
+
+.lending-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 2px;
 }
 
 .lending-card-fill {
@@ -1516,9 +1563,9 @@ body {
 }
 
 .lending-card-action {
-  min-height: 42px;
-  padding: 0 16px;
-  font-size: 13px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
 }
 
 .lending-repay-row {
@@ -1546,6 +1593,9 @@ body {
     overflow-x: auto;
   }
   .lending-repay-controls {
+    grid-template-columns: 1fr;
+  }
+  .lending-card-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1832,6 +1882,18 @@ body {
 
 @media (max-width: 640px) {
   .reports-stats {
+    grid-template-columns: 1fr;
+  }
+  .admin-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .groups-card-grid {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-quick-grid {
+    grid-template-columns: 1fr;
+  }
+  .pp-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -3248,6 +3310,101 @@ p {
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.3px;
+}
+
+.invoice-doc-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.invoice-doc-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+}
+
+/* ----- Business branding + product import controls (Send Invoice) ----- */
+.branding-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.branding-row--import {
+  border-top: 1px solid var(--outline-variant);
+  margin-top: 14px;
+  padding-top: 16px;
+}
+
+.branding-logo {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.branding-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.branding-logo-empty {
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+.branding-controls {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.branding-label {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.branding-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+.branding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.branding-actions .pp-pill-button {
+  cursor: pointer;
+}
+
+.pp-pill-button.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.branding-notice {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--primary-container);
+  color: var(--brand-deep, #001c64);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .invoice-doc-sub {
@@ -4907,6 +5064,388 @@ textarea:focus {
   font-size: 22px;
 }
 
+.trust-breakdown-item strong em {
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.trust-commitments-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.trust-commitments-badge {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: var(--surface-container);
+  white-space: nowrap;
+}
+
+.trust-commitments-body {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trust-commitments-body p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.trust-commitments-body small {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+  line-height: 1.45;
+}
+
+.trust-section-note {
+  margin: -6px 0 12px;
+  font-size: 13px;
+  color: var(--on-surface-variant);
+}
+
+.trust-reco-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trust-reco-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.trust-reco-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--on-surface-variant);
+}
+
+.trust-reco-item--positive .trust-reco-dot {
+  background: #2f9e6f;
+}
+
+.trust-reco-item--caution {
+  border-color: rgba(176, 64, 42, 0.35);
+}
+
+.trust-reco-item--caution .trust-reco-dot {
+  background: #b0402a;
+}
+
+.trust-reco-item--neutral .trust-reco-dot {
+  background: #2f6fd0;
+}
+
+.trust-improve-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.trust-improve-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+}
+
+.trust-improve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.trust-improve-head strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--on-surface);
+}
+
+.trust-improve-points {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary);
+  background: var(--primary-container);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.trust-improve-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+.trust-improve-effort {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+}
+
+/* ----- Phase 3: share card, Trust Search, public profile ----- */
+.trust-share-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.trust-share-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.trust-share-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.trust-share-id {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--primary);
+}
+
+.trust-share-body small {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.trust-share-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trust-search-bar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.trust-search-bar input {
+  flex: 1;
+  min-width: 220px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  font-size: 15px;
+}
+
+.trust-search-hint {
+  font-size: 13.5px;
+  color: var(--on-surface-variant);
+  line-height: 1.5;
+}
+
+.trust-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trust-result-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  color: inherit;
+  transition: transform 140ms, box-shadow 140ms;
+}
+
+.trust-result-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 28, 100, 0.08);
+}
+
+.trust-result-avatar,
+.public-profile-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--primary-container);
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.trust-result-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trust-result-name-row,
+.public-profile-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trust-result-name-row strong {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.trust-result-verified {
+  font-size: 11px;
+  font-weight: 800;
+  color: #2f9e6f;
+  background: rgba(47, 158, 111, 0.12);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.trust-result-kind {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+}
+
+.trust-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+  margin-top: 2px;
+}
+
+.trust-result-chevron {
+  flex: 0 0 auto;
+  color: var(--on-surface-variant);
+  font-size: 18px;
+}
+
+.public-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.public-profile-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 22px;
+}
+
+.public-profile-identity {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.public-profile-name-row h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.public-profile-kind,
+.public-profile-since {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+  font-weight: 600;
+}
+
+.public-profile-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 18px;
+  border-radius: 14px;
+  background: var(--surface-container);
+}
+
+.public-profile-score strong {
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+
+.public-profile-score small {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+}
+
+.public-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.public-profile-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.public-profile-stat span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.public-profile-stat strong {
+  font-size: 17px;
+  font-weight: 800;
+}
+
 .trust-breakdown-track {
   height: 4px;
   border-radius: 2px;
@@ -6343,6 +6882,649 @@ select.field-input {
   }
 }
 
+/* ----- Agreement type picker + progressive disclosure -----
+   The create flow asks one question at a time: pick the type, then fill only
+   the fields that type actually needs. Everything optional hides behind a
+   disclosure, so the default form stays short enough to read at a glance. */
+
+.modal-card--wide {
+  width: min(640px, 100%);
+}
+
+.type-picker {
+  display: grid;
+  gap: 10px;
+}
+
+.type-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 14px;
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.type-card:hover,
+.type-card:focus-visible {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(0, 28, 100, 0.1);
+  outline: none;
+}
+
+.type-card-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--primary-container);
+  color: var(--brand-deep, #001c64);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.type-card-body {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.type-card-body strong {
+  font-size: 15px;
+}
+
+.type-card-body small {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.type-card-chevron {
+  flex-shrink: 0;
+  color: var(--on-surface-variant);
+  font-size: 15px;
+}
+
+.type-switch {
+  justify-self: start;
+  padding: 6px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.type-switch:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Segmented control — a cadence choice is 2-3 options, which read better as
+   visible segments than as a select the user must open to see. */
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.segmented-option {
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.segmented-option.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.segmented-option:not(.active):hover {
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+}
+
+.disclosure-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px dashed var(--outline-variant);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.disclosure-toggle:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.disclosure-panel {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.agreement-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--primary-container);
+  color: var(--brand-deep, #001c64);
+}
+
+.agreement-summary-strip > div {
+  display: grid;
+  gap: 2px;
+}
+
+.agreement-summary-strip span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.agreement-summary-strip strong {
+  font-size: 15px;
+}
+
+.agreement-summary-schedule {
+  flex-basis: 100%;
+}
+
+.agreement-summary-schedule strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.modal-foot-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+/* Type chip on the agreement cards — a tenancy and a loan must be tellable
+   apart at a glance now that they share one list. */
+.agreement-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-container);
+  color: var(--brand-deep, #001c64);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.lending-card-role-line {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lending-card-link {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.lending-card-link:hover {
+  text-decoration: underline;
+}
+
+/* ----- Payment method picker + shareable receipt ----- */
+.pay-method-list {
+  display: grid;
+  gap: 8px;
+}
+
+.pay-method-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.pay-method-option.active {
+  border-color: var(--primary);
+  background: var(--primary-container);
+}
+
+.pay-method-radio {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+}
+
+.pay-method-radio.on {
+  border-color: var(--primary);
+  background:
+    radial-gradient(circle, var(--primary) 0 5px, transparent 6px);
+}
+
+.pay-method-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.pay-method-copy strong {
+  font-size: 14px;
+}
+
+.pay-method-copy small {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.receipt-card {
+  display: grid;
+  gap: 16px;
+  text-align: left;
+}
+
+.receipt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.receipt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.receipt-number {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-amount {
+  display: grid;
+  gap: 2px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+}
+
+.receipt-amount span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.receipt-amount strong {
+  font-size: 30px;
+}
+
+.receipt-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.receipt-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13.5px;
+}
+
+.receipt-rows dt {
+  color: var(--on-surface-variant);
+}
+
+.receipt-rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.receipt-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tertiary, #9a6400) 10%, transparent);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--on-surface);
+}
+
+/* ----- Tabs + accordion: progressive disclosure primitives -----
+   Used where a page has more sections than anyone reads at once. Show the
+   summary, keep the depth one click away. */
+
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.tab-button.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.tab-button:not(.active):hover {
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+}
+
+.tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--outline-variant);
+  color: var(--on-surface-variant);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tab-button.active .tab-badge {
+  background: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+/* Approvals banner — the one thing that shouldn't hide behind a tab, because
+   staff are blocked until the owner acts on it. */
+.approval-banner {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--tertiary, #9a6400);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tertiary, #9a6400) 8%, transparent);
+}
+
+.approval-banner-head {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.approval-banner-head strong {
+  font-size: 14px;
+}
+
+.approval-banner-head span {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.approval-banner-list {
+  display: grid;
+  gap: 8px;
+}
+
+.approval-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-container-lowest);
+}
+
+.approval-row-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.approval-row-copy small {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+.approval-row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.branch-accordion {
+  display: grid;
+  gap: 10px;
+}
+
+.branch-accordion-item {
+  border: 1px solid var(--outline-variant);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 140ms ease;
+}
+
+.branch-accordion-item.open {
+  border-color: var(--primary);
+}
+
+.branch-accordion-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.branch-accordion-head:hover {
+  background: var(--surface-container-lowest);
+}
+
+.branch-accordion-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.branch-accordion-title strong {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branch-accordion-stats {
+  display: flex;
+  gap: 22px;
+  flex-shrink: 0;
+}
+
+.branch-stat {
+  display: grid;
+  gap: 1px;
+  text-align: right;
+}
+
+.branch-stat small {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.branch-stat strong {
+  font-size: 14px;
+}
+
+.branch-stat.alert strong {
+  color: var(--error, #b00020);
+}
+
+.branch-accordion-chevron {
+  flex-shrink: 0;
+  color: var(--on-surface-variant);
+}
+
+.branch-accordion-panel {
+  display: grid;
+  gap: 16px;
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--outline-variant);
+  padding-top: 16px;
+}
+
+.branch-limit-row {
+  display: grid;
+  gap: 8px;
+}
+
+.branch-limit-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.branch-limit-controls .field-input {
+  max-width: 180px;
+}
+
+@media (max-width: 640px) {
+  /* Four tabs miss fitting a 390px phone by ~37px. Tightening the padding lets
+     them all sit on screen rather than hiding one behind a scroll nobody sees. */
+  .tab-button {
+    padding: 0 10px;
+    font-size: 12.5px;
+    gap: 6px;
+    min-height: 36px;
+  }
+
+  .branch-accordion-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .branch-accordion-title {
+    flex-basis: 100%;
+  }
+
+  .branch-accordion-stats {
+    gap: 18px;
+  }
+
+  .branch-stat {
+    text-align: left;
+  }
+
+  .approval-row {
+    align-items: flex-start;
+  }
+
+  .approval-row-actions {
+    width: 100%;
+  }
+
+  .approval-row-actions button {
+    flex: 1;
+  }
+}
+
 /* ----- Multi-branch business: Branches page ----- */
 .branch-totals {
   background: linear-gradient(135deg, var(--brand-deep, #001c64), var(--primary, #0055c8));
@@ -6521,3 +7703,304 @@ select.field-input {
 .branch-activity-body { display: grid; gap: 2px; }
 .branch-activity-body strong { font-size: 14px; }
 .branch-activity-body small { color: var(--on-surface-variant); font-size: 12px; }
+
+/* ----- Enhanced Mobile Responsive (390px and up) ----- */
+
+/* Optimize form fields for mobile touch targets */
+@media (max-width: 480px) {
+  /* Touch-friendly button height */
+  button, .ghost-button, .pp-pill-button, [role="button"] {
+    min-height: 48px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  /* Better input field sizing */
+  input, select, textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  /* Reduce excessive padding on mobile */
+  .surface, .pp-card, .pp-section {
+    padding: 16px;
+  }
+
+  .app-main-header {
+    padding: 14px 16px;
+  }
+
+  .app-main {
+    padding: 8px;
+  }
+
+  /* Better spacing for mobile content */
+  h1 { font-size: 24px; line-height: 1.3; margin-bottom: 12px; }
+  h2 { font-size: 20px; line-height: 1.3; margin-bottom: 10px; }
+  h3 { font-size: 16px; line-height: 1.3; }
+
+  /* Optimize table and list layouts */
+  table { font-size: 13px; }
+
+  /* Better grid spacing on small screens */
+  .form-row, .grid, [class*="grid"] {
+    gap: 12px;
+  }
+
+  /* Improve modal on small screens */
+  .modal-card {
+    width: calc(100% - 32px);
+    padding: 18px;
+    border-radius: 12px;
+  }
+
+  .modal-head {
+    margin-bottom: 14px;
+    gap: 10px;
+  }
+
+  /* Better avatar sizing */
+  .avatar, [class*="avatar"] {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  /* Improve card layouts */
+  .pp-card {
+    border-radius: 12px;
+  }
+
+  /* Better spacing for pills */
+  .pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  /* Optimize disclosure components */
+  .disclosure-toggle {
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+
+  /* Better label sizing */
+  label {
+    font-size: 13px;
+  }
+
+  .field-label {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* Optimize checkbox and radio */
+  input[type="checkbox"], input[type="radio"] {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+  }
+
+  /* Better spacing for lists */
+  li {
+    margin-bottom: 8px;
+  }
+
+  /* Optimize hero sections on mobile */
+  [class*="hero"], [class*="banner"] {
+    padding: 18px 16px;
+  }
+
+  /* Better text truncation */
+  .truncate-ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Extra small phones (320px - 360px) */
+@media (max-width: 360px) {
+  .app-shell {
+    grid-template-rows: auto 1fr;
+  }
+
+  h1 { font-size: 20px; }
+  h2 { font-size: 18px; }
+  h3 { font-size: 14px; }
+
+  button, .ghost-button, .pp-pill-button {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+
+  .surface, .pp-card, .pp-section {
+    padding: 12px;
+  }
+
+  .form-row {
+    gap: 8px;
+  }
+
+  .modal-card {
+    width: calc(100% - 24px);
+    padding: 14px;
+  }
+
+  /* Stack content on very small screens */
+  .two-column, [class*="cols-2"], [class*="flex-row"] {
+    flex-direction: column;
+  }
+}
+
+/* Landscape mode adjustments */
+@media (max-width: 900px) and (orientation: landscape) {
+  /* Reduce vertical padding in landscape */
+  .surface, .pp-card, .pp-section {
+    padding: 12px 16px;
+  }
+
+  .app-main {
+    padding: 6px;
+  }
+
+  /* Better spacing for landscape forms */
+  .form-row {
+    gap: 10px;
+  }
+
+  h1 { font-size: 22px; margin-bottom: 10px; }
+  h2 { font-size: 18px; margin-bottom: 8px; }
+}
+
+/* Improved spacing and touch targets across all mobile */
+@media (max-width: 900px) {
+  /* Ensure minimum touch target size */
+  a, button, [role="button"], [role="tab"] {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Better spacing for mobile navigation */
+  .app-nav-link {
+    padding: 14px 12px;
+    border-radius: 8px;
+    gap: 10px;
+  }
+
+  /* Improve field focus states on mobile */
+  input:focus, select:focus, textarea:focus {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Better error message visibility */
+  .form-error, .error-message, [role="alert"] {
+    font-size: 13px;
+    padding: 12px;
+    border-radius: 8px;
+  }
+
+  /* Optimize section headers */
+  .pp-section-title {
+    font-size: 16px;
+    margin-bottom: 12px;
+  }
+
+  /* Better card spacing */
+  .pp-card + .pp-card {
+    margin-top: 8px;
+  }
+
+  /* Comprehensive mobile grid stacking */
+  .admin-exposure-grid,
+  .reports-category-grid,
+  .auth-proof-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Ensure tables and wide content scroll horizontally */
+  table {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  /* Prevent content from stretching beyond viewport */
+  body, html {
+    overflow-x: hidden;
+  }
+}
+
+/* ----- Comprehensive table and data grid responsive fixes ----- */
+
+/* Ensure all app-main children are properly constrained */
+.app-main > * {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  max-width: 100%;
+}
+
+/* Wrapper for tables to handle overflow */
+.table-wrapper,
+[class*="table-container"],
+[class*="data-table"],
+[class*="grid-wrapper"] {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+}
+
+/* Ensure table cells don't exceed container */
+table td,
+table th {
+  word-break: break-word;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+/* Fixed-width columns for common data types */
+table td:nth-child(1) { min-width: 150px; } /* Name/ID column */
+table td:nth-child(2) { min-width: 100px; } /* Code column */
+table td:nth-child(3) { min-width: 120px; } /* Zone/Region column */
+table td:nth-child(4) { min-width: 100px; } /* State column */
+table td:nth-child(5) { min-width: 130px; } /* Phone column */
+table td:nth-child(6) { min-width: 150px; } /* Bank column */
+
+@media (max-width: 1024px) {
+  table {
+    font-size: 13px;
+  }
+
+  table td,
+  table th {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 768px) {
+  table {
+    font-size: 12px;
+  }
+
+  table td,
+  table th {
+    padding: 6px 8px;
+  }
+
+  /* Stack tables on mobile or use horizontal scroll */
+  .table-wrapper {
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+  }
+}

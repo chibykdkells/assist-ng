@@ -12,7 +12,8 @@ export class AcceptPublicP2PAgreementDto {
 
   @IsString()
   @MinLength(8)
-  password!: string;
+  @IsOptional()
+  password?: string;
 
   @IsString()
   @MinLength(2)

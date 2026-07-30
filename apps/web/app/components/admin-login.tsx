@@ -135,7 +135,7 @@ import {
 } from "../lib/api";
 
 const defaultGroupForm: CreateGroupPayload = {
-  name: "Assist NG Pilot Group",
+  name: "Assist Pilot Group",
   description: "Monthly rotational contribution group",
   contributionAmount: 5000,
   contributionFrequency: "MONTHLY",
@@ -286,13 +286,13 @@ export function AdminLogin() {
   const [templateKey, setTemplateKey] = useState<NotificationTemplateKey>("GROUP_STARTED");
   const [templateChannel, setTemplateChannel] = useState<NotificationChannel>("IN_APP");
   const [templateLocale, setTemplateLocale] = useState("en-NG");
-  const [templateVariables, setTemplateVariables] = useState('{"groupName":"Assist NG Demo Group"}');
+  const [templateVariables, setTemplateVariables] = useState('{"groupName":"Assist Demo Group"}');
   const [templatePreview, setTemplatePreview] = useState<NotificationTemplatePreviewResponse | null>(null);
   const [templateCatalog, setTemplateCatalog] = useState<NotificationTemplateCatalogResponse | null>(null);
   const [templateVersions, setTemplateVersions] = useState<NotificationTemplateVersionsResponse>({ versions: [] });
   const [templateVersionStatus, setTemplateVersionStatus] = useState<NotificationTemplateVersionStatus | "ALL">("ALL");
-  const [templateDraftTitle, setTemplateDraftTitle] = useState("Assist NG group active");
-  const [templateDraftBody, setTemplateDraftBody] = useState("{{groupName}} is active on Assist NG.");
+  const [templateDraftTitle, setTemplateDraftTitle] = useState("Assist group active");
+  const [templateDraftBody, setTemplateDraftBody] = useState("{{groupName}} is active on Assist.");
   const [templateVersionDiff, setTemplateVersionDiff] = useState<NotificationTemplateVersionDiffResponse | null>(null);
   const [templateTestSends, setTemplateTestSends] = useState<NotificationTemplateTestSendHistoryResponse>({
     exportColumns: [],
@@ -2096,7 +2096,7 @@ export function AdminLogin() {
           <div className="brand-block">
             <span className="brand-mark">A</span>
             <span>
-              <strong>Assist NG</strong>
+              <strong>Assist</strong>
               <small>Secure Infrastructure</small>
             </span>
           </div>
@@ -2134,7 +2134,7 @@ export function AdminLogin() {
         <div className="app-main">
           <div className="section-header app-header">
             <div>
-              <p className="eyebrow">Assist NG Web</p>
+              <p className="eyebrow">Assist Web</p>
               <h1>{webPages.find((page) => page.id === activePage)?.label ?? "Admin dashboard"}</h1>
             </div>
             <button
@@ -2219,7 +2219,7 @@ export function AdminLogin() {
               <span className="metric-label">Your level</span>
               <strong>Tier 2</strong>
               <div className="group-progress-track"><span style={{ width: `${Math.max(10, dashboardScoreProgress || 75)}%` }} /></div>
-              <small>{dashboardScore ?? 750} Trust Score points</small>
+              <small>{dashboardScore ?? 750} Trust Profile points</small>
             </div>
           </section>
         </section>
@@ -2422,18 +2422,18 @@ export function AdminLogin() {
                   <strong>{assistScore.score.score}</strong>
                   <small>points</small>
                 </div>
-                <span className="trust-gauge-caption">Trust Score</span>
+                <span className="trust-gauge-caption">Financial Trust</span>
                 <span className="status-pill completed">{assistScore.score.confidence} confidence</span>
               </div>
               <div className="trust-breakdown-card">
-                <h3>Score Breakdown</h3>
+                <h3>Financial Trust Breakdown</h3>
                 <div className="trust-breakdown-grid">
                   {[
-                    { label: "Identity & Wallet", value: assistScore.score.components.identityWallet, max: 150 },
-                    { label: "Reliability", value: assistScore.score.components.contributionReliability, max: 320 },
-                    { label: "Community", value: assistScore.score.components.communityTrust, max: 110 },
-                    { label: "Tenure & Depth", value: assistScore.score.components.tenureDepth, max: 70 },
-                    { label: "Financial", value: assistScore.score.components.financialStability, max: 50 }
+                    { label: "Identity Verification", value: assistScore.score.components.identityWallet, max: 150 },
+                    { label: "Payment & Deal History", value: assistScore.score.components.contributionReliability, max: 320 },
+                    { label: "Community Participation", value: assistScore.score.components.communityTrust, max: 110 },
+                    { label: "Platform Activity", value: assistScore.score.components.tenureDepth, max: 70 },
+                    { label: "Bank Connection", value: assistScore.score.components.financialStability, max: 50 }
                   ].map((item) => (
                     <div className="trust-breakdown-item" key={item.label}>
                       <span>{item.label}</span>
@@ -2453,7 +2453,7 @@ export function AdminLogin() {
               <div className="privacy-icon-badge">i</div>
               <div>
                 <h4>Privacy Assurance</h4>
-                <p>Assist NG never stores raw NIN, BVN, or document images — only the derived verification result.</p>
+                <p>Assist never stores raw NIN, BVN, or document images — only the derived verification result.</p>
               </div>
             </div>
             <div>
@@ -2550,7 +2550,7 @@ export function AdminLogin() {
               </div>
             ) : (
               <div className="wallet-empty-state">
-                Recent searches and richer public profile cards will appear here once a matching Assist NG user is found.
+                Recent searches and richer public profile cards will appear here once a matching Assist user is found.
               </div>
             )}
             <p className="privacy-footnote">
@@ -2582,7 +2582,7 @@ export function AdminLogin() {
                   <button className="ghost-button small-button" type="button">Authorize New Entity</button>
                 </div>
                 {[
-                  { name: "Assist NG Cooperative Admin", access: "Full Trust Profile", status: "ACTIVE" },
+                  { name: "Assist Cooperative Admin", access: "Full Trust Profile", status: "ACTIVE" },
                   { name: "Trade Credit Supplier", access: "Verification Only", status: "ACTIVE" }
                 ].map((entity) => (
                   <div className="security-entity" key={entity.name}>
@@ -5203,7 +5203,7 @@ export function AdminLogin() {
         <div className="brand-block">
           <span className="brand-mark">A</span>
           <span>
-            <strong>Assist NG</strong>
+            <strong>Assist</strong>
             <small>Secure Infrastructure</small>
           </span>
         </div>

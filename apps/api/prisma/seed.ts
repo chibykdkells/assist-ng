@@ -186,6 +186,11 @@ async function upsertDemoAccount(account: SeedAccount, passwordHash: string) {
 }
 
 async function main() {
+  // Clear existing assistIds to force regeneration with new format (AT + numbers)
+  await prisma.user.updateMany({
+    data: { assistId: null }
+  });
+
   const email = process.env.SEED_ADMIN_EMAIL ?? "admin@assist.local";
   const password = process.env.SEED_ADMIN_PASSWORD ?? "Password123!";
   const passwordHash = await bcrypt.hash(password, 12);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { P2PPublicViewResponse } from "@assist/shared";
+import { uiSpecFor, type P2PPublicViewResponse } from "@assist/shared";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -19,7 +19,8 @@ function countryLabel(code: string) {
 }
 
 function filenameFor(agreement: PublicAgreement) {
-  return `assist-lending-agreement-${agreement.id.slice(0, 8).toUpperCase()}`;
+  const kind = agreement.agreementType === "RENT" ? "tenancy" : agreement.agreementType.toLowerCase();
+  return `assist-${kind}-agreement-${agreement.id.slice(0, 8).toUpperCase()}`;
 }
 
 export default function P2PAgreementPdfPage() {
@@ -51,11 +52,13 @@ export default function P2PAgreementPdfPage() {
     };
   }, [params?.id]);
 
+  const spec = agreement ? uiSpecFor(agreement.agreementType) : null;
+
   return (
     <main className="agreement-pdf-page">
       <div className="agreement-pdf-toolbar">
         <div>
-          <strong>Lending agreement PDF</strong>
+          <strong>{spec ? `${spec.documentTitle} PDF` : "Agreement PDF"}</strong>
           <span>{agreement ? filenameFor(agreement) : "Loading document"}</span>
         </div>
         <button className="pp-pill-button primary" disabled={!agreement} onClick={() => window.print()} type="button">
@@ -71,7 +74,7 @@ export default function P2PAgreementPdfPage() {
           <header className="agreement-pdf-head">
             <div>
               <p>ASSIST</p>
-              <h1>{agreement.agreementDocumentTitle ?? "Personal Lending Agreement"}</h1>
+              <h1>{agreement.agreementDocumentTitle ?? spec?.documentTitle ?? "Agreement"}</h1>
             </div>
             <div className="agreement-pdf-badge">
               <span>Version</span>
@@ -81,26 +84,37 @@ export default function P2PAgreementPdfPage() {
 
           <section className="agreement-pdf-parties">
             <div>
-              <span>Lender</span>
+              <span>{spec?.obligeeLabel ?? "Lender"}</span>
               <strong>{agreement.lenderName}</strong>
               <small>Assist account</small>
             </div>
             <div>
-              <span>Borrower</span>
+              <span>{spec?.obligorLabel ?? "Borrower"}</span>
               <strong>{agreement.borrowerFirstName}</strong>
-              <small>{agreement.borrowerOnAssist ? "Assist account" : "Invited borrower"}</small>
+              <small>{agreement.borrowerOnAssist ? "Assist account" : `Invited ${(spec?.obligorLabel ?? "borrower").toLowerCase()}`}</small>
             </div>
           </section>
 
+          {agreement.subjectReference && spec?.subjectLabel ? (
+            <section className="agreement-pdf-summary">
+              <div>
+                <span>{spec.subjectLabel}</span>
+                <strong>{agreement.subjectReference}</strong>
+              </div>
+            </section>
+          ) : null}
+
           <section className="agreement-pdf-summary">
             <div>
-              <span>Principal</span>
+              <span>{spec?.amountLabel ?? "Principal"}</span>
               <strong>{money(agreement.principalAmount)}</strong>
             </div>
-            <div>
-              <span>Interest</span>
-              <strong>{money(agreement.interestAmount)}</strong>
-            </div>
+            {agreement.interestAmount > 0 ? (
+              <div>
+                <span>Interest</span>
+                <strong>{money(agreement.interestAmount)}</strong>
+              </div>
+            ) : null}
             <div>
               <span>Total repayable</span>
               <strong>{money(agreement.totalRepayable)}</strong>

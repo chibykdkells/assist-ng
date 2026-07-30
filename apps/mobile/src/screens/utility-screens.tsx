@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { theme } from "../theme";
 
 import type { MobileTab } from "../navigation";
@@ -11,16 +11,24 @@ export function AccountScreen({
   onNavigateTab,
   businessProfile,
   onSubmitCac,
+  onUploadLogo,
+  onImportProducts,
+  productCount = 0,
 }: {
   user?: { firstName: string; lastName: string; email: string; phone: string; verificationLevel?: string } | null;
   onSignOut: () => void;
   identityVerified?: boolean;
   onNavigateTab?: (tab: MobileTab) => void;
-  businessProfile?: { businessName: string; cacNumber: string | null; verified: boolean } | null;
+  businessProfile?: { businessName: string; cacNumber: string | null; logo: string | null; verified: boolean } | null;
   onSubmitCac?: (cacNumber: string) => Promise<void>;
+  onUploadLogo?: () => Promise<void>;
+  onImportProducts?: () => Promise<void>;
+  productCount?: number;
 }) {
   const [cacInput, setCacInput] = useState("");
   const [cacSubmitting, setCacSubmitting] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
 
   async function submitCac() {
     if (!onSubmitCac || !cacInput.trim()) {
@@ -78,6 +86,64 @@ export function AccountScreen({
         <View style={styles.card}>
           <Text style={styles.cardKicker}>Business</Text>
           <Text style={styles.cardTitle}>{businessProfile.businessName}</Text>
+
+          {/* Logo — appears on invoices and receipts. */}
+          <View style={styles.logoRow}>
+            <View style={styles.logoBox}>
+              {businessProfile.logo ? (
+                <Image source={{ uri: businessProfile.logo }} style={styles.logoImage} />
+              ) : (
+                <Text style={styles.logoEmpty}>No logo</Text>
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.body}>Your logo appears on invoices and receipts.</Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={logoBusy}
+                onPress={async () => {
+                  if (!onUploadLogo) return;
+                  setLogoBusy(true);
+                  try {
+                    await onUploadLogo();
+                  } finally {
+                    setLogoBusy(false);
+                  }
+                }}
+                style={[styles.logoButton, logoBusy && { opacity: 0.5 }]}
+              >
+                <Text style={styles.logoButtonText}>
+                  {logoBusy ? "Saving…" : businessProfile.logo ? "Replace logo" : "Upload logo"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Product list — CSV import fills invoice autocomplete. */}
+          <View style={styles.importRow}>
+            <Text style={styles.body}>
+              Import your product list from a CSV (columns: name, price) to speed up invoices.
+              {productCount > 0 ? ` ${productCount} product${productCount === 1 ? "" : "s"} saved.` : ""} From Excel, use
+              “Save as CSV”.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={importBusy}
+              onPress={async () => {
+                if (!onImportProducts) return;
+                setImportBusy(true);
+                try {
+                  await onImportProducts();
+                } finally {
+                  setImportBusy(false);
+                }
+              }}
+              style={[styles.logoButton, importBusy && { opacity: 0.5 }]}
+            >
+              <Text style={styles.logoButtonText}>{importBusy ? "Importing…" : "Import products (CSV)"}</Text>
+            </Pressable>
+          </View>
+
           {businessProfile.verified ? (
             <View style={styles.verifiedRow}>
               <View style={styles.verifiedBadge}>
@@ -131,7 +197,7 @@ export function AccountScreen({
         <Text style={styles.cardTitle}>We're here to help</Text>
         <View style={styles.row}>
           <Text style={styles.label}>Email</Text>
-          <Text style={styles.value}>support@assist.ng</Text>
+          <Text style={styles.value}>support@assist.africa</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>WhatsApp</Text>
@@ -161,6 +227,53 @@ const styles = StyleSheet.create({
     height: 44,
     justifyContent: "center",
     paddingHorizontal: 16
+  },
+  logoRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 14,
+    marginBottom: 14,
+    marginTop: 6
+  },
+  logoBox: {
+    alignItems: "center",
+    backgroundColor: theme.surface,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 64,
+    justifyContent: "center",
+    overflow: "hidden",
+    width: 64
+  },
+  logoImage: {
+    height: "100%",
+    resizeMode: "contain",
+    width: "100%"
+  },
+  logoEmpty: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11
+  },
+  logoButton: {
+    alignSelf: "flex-start",
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 999,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8
+  },
+  logoButtonText: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  importRow: {
+    borderTopColor: theme.outlineVariant,
+    borderTopWidth: 1,
+    gap: 4,
+    marginBottom: 14,
+    paddingTop: 14
   },
   cacButtonText: {
     color: theme.onPrimary,

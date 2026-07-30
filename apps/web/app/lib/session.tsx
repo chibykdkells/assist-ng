@@ -15,7 +15,9 @@ type SessionContextValue = {
   signOut: () => void;
 };
 
-const SessionContext = createContext<SessionContextValue | null>(null);
+type SessionContextValueWithHydration = SessionContextValue & { hydrated: boolean };
+
+const SessionContext = createContext<SessionContextValueWithHydration | null>(null);
 
 function loadStoredSession(): LoginResponse | null {
   if (typeof window === "undefined") return null;
@@ -30,13 +32,14 @@ function loadStoredSession(): LoginResponse | null {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const [hydrated, setHydrated] = useState(false);
   const [session, setSession] = useState<LoginResponse | null>(null);
-  const [status, setStatus] = useState<"idle" | "loading" | "submitting">("loading");
+  const [status, setStatus] = useState<"idle" | "loading" | "submitting">("idle");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setSession(loadStoredSession());
-    setStatus("idle");
+    setHydrated(true);
   }, []);
 
   const persist = useCallback((next: LoginResponse | null) => {
@@ -73,9 +76,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     router.push("/signin");
   }, [persist, router]);
 
-  const value = useMemo<SessionContextValue>(
-    () => ({ session, status, error, signIn, signOut }),
-    [session, status, error, signIn, signOut]
+  const value = useMemo<SessionContextValueWithHydration>(
+    () => ({ session, status, error, signIn, signOut, hydrated }),
+    [session, status, error, signIn, signOut, hydrated]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -95,14 +98,15 @@ export function useSession() {
  * have to keep guarding it.
  */
 export function useRequireSession() {
-  const { session, status } = useSession();
+  const { session, status, hydrated } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "idle" && !session) {
+    // Only check auth after hydration is complete to avoid hydration mismatch
+    if (hydrated && status === "idle" && !session) {
       router.replace("/signin");
     }
-  }, [session, status, router]);
+  }, [session, status, hydrated, router]);
 
-  return { session, status };
+  return { session, status, hydrated };
 }

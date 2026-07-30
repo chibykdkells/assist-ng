@@ -5,6 +5,26 @@ import { WALLET_PROVIDER_ADAPTER, type WalletProviderAdapter } from "./wallet-pr
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
+/**
+ * Wallet-history label for a payment on a non-lending agreement. `received` is
+ * true for the party owed (landlord/seller/employer) and false for the payer
+ * (tenant/buyer/employee), so the same transfer reads correctly on both sides.
+ */
+function agreementPaymentLabel(agreementType: string, received: boolean): string {
+  switch (agreementType) {
+    case "RENT":
+      return received ? "Rent received" : "Rent payment";
+    case "INSTALLMENT":
+      return received ? "Installment received" : "Installment payment";
+    case "SALARY_ADVANCE":
+      return received ? "Salary advance repaid" : "Salary advance repayment";
+    case "SERVICE":
+      return received ? "Service payment received" : "Service payment";
+    default:
+      return received ? "Agreement payment received" : "Agreement payment";
+  }
+}
+
 @Injectable()
 export class WalletsService {
   constructor(
@@ -370,16 +390,24 @@ export class WalletsService {
       return { category: "CONTRIBUTION" as const, label: "Contribution payment" };
     }
     if (reference.startsWith("p2p-loan") && kind === "DISBURSEMENT") {
+      // Only lending disburses on acceptance, so no per-type split needed here.
       return {
         category: "LENDING_DISBURSEMENT" as const,
         label: role === "BORROWER" ? "Loan received" : "Lending disbursement"
       };
     }
     if (reference.startsWith("p2p-loan") && kind === "REPAYMENT") {
-      return {
-        category: "LENDING_PAYBACK" as const,
-        label: role === "LENDER" ? "Lending payback received" : "Lending payback"
-      };
+      const agreementType = String(metadata.agreementType ?? "LENDING");
+      // Older repayments (before agreementType was recorded) were all loans.
+      if (agreementType === "LENDING") {
+        return {
+          category: "LENDING_PAYBACK" as const,
+          label: role === "LENDER" ? "Lending payback received" : "Lending payback"
+        };
+      }
+      const received = role === "LENDER";
+      const label = agreementPaymentLabel(agreementType, received);
+      return { category: "AGREEMENT_PAYMENT" as const, label };
     }
     if (reference.startsWith("trade-credit") && kind === "REPAYMENT") {
       return {

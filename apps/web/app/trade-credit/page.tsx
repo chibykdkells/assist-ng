@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import type {
   PublicTradeCreditAgreement,
   TradeCreditAgreementsMineListResponse,
@@ -93,7 +93,29 @@ function buildAgreementPreview(input: {
 
 type Filter = "all" | "supplying" | "buying" | "active" | "completed";
 
+/**
+ * useSearchParams() opts its whole subtree out of static prerendering, and
+ * Next 14 fails the export unless a Suspense boundary marks where that bail-out
+ * stops. Wrapping the page rather than extracting the one effect that reads the
+ * params costs nothing here: the page is auth-gated behind useRequireSession(),
+ * so its prerendered HTML was only ever AppShell's session-less loading state —
+ * which is exactly what the fallback renders.
+ */
 export default function TradeCreditPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell title="Trade Agreements" subtitle="">
+          {null}
+        </AppShell>
+      }
+    >
+      <TradeCreditPageContent />
+    </Suspense>
+  );
+}
+
+function TradeCreditPageContent() {
   const { session } = useSession();
   const searchParams = useSearchParams();
   const [data, setData] = useState<TradeCreditAgreementsMineListResponse>({ agreements: [] });
@@ -109,6 +131,7 @@ export default function TradeCreditPage() {
   const [creditAmount, setCreditAmount] = useState("50000");
   const [dueDays, setDueDays] = useState("30");
   const [buyerWhatsappOptIn, setBuyerWhatsappOptIn] = useState(false);
+  const [requireDirectDebit, setRequireDirectDebit] = useState(false);
   const [lookup, setLookup] = useState<TradeCreditBuyerLookupResponse | null>(null);
   const [createdAgreement, setCreatedAgreement] = useState<PublicTradeCreditAgreement | null>(null);
   const [createdBuyerPhone, setCreatedBuyerPhone] = useState("");
@@ -253,7 +276,14 @@ export default function TradeCreditPage() {
     setError(null);
     setIsLookingUp(true);
     try {
-      setLookup(await lookupTradeCreditBuyer(session.tokens.accessToken, buyerEmail.trim()));
+      const lookupResult = await lookupTradeCreditBuyer(session.tokens.accessToken, buyerEmail.trim());
+      setLookup(lookupResult);
+
+      // Auto-enable direct debit for high-risk buyers
+      if (lookupResult.onTimePaymentRate < 70 || lookupResult.defaultedAgreements > 0 ||
+          lookupResult.financialTrustTier === "NEW" || lookupResult.financialTrustTier === "GROWING") {
+        setRequireDirectDebit(true);
+      }
     } catch (caught) {
       setLookup(null);
       setError(caught instanceof Error ? caught.message : "Unable to look up buyer.");
@@ -327,6 +357,7 @@ export default function TradeCreditPage() {
       setBuyerName("");
       setBuyerPhone("");
       setBuyerWhatsappOptIn(false);
+      setRequireDirectDebit(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create agreement.");
     } finally {
@@ -484,6 +515,17 @@ export default function TradeCreditPage() {
                 </label>
                 <label className="trade-toggle-card">
                   <span>
+                    <strong>Require direct debit</strong>
+                    <small>Buyer must link their bank account</small>
+                  </span>
+                  <input
+                    checked={requireDirectDebit}
+                    onChange={(event) => setRequireDirectDebit(event.target.checked)}
+                    type="checkbox"
+                  />
+                </label>
+                <label className="trade-toggle-card">
+                  <span>
                     <strong>Buyer phone</strong>
                     <small>Optional notification channel</small>
                   </span>
@@ -524,17 +566,85 @@ export default function TradeCreditPage() {
               </div>
               <span className="trade-document-status">Draft</span>
             </div>
+
+            {lookup && (
+              <div className="trade-trust-card" style={{ marginBottom: "16px", padding: "12px", borderRadius: "8px", background: "var(--surface-container)", border: "1px solid var(--outline)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", marginBottom: "8px" }}>
+                  <div>
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--on-surface-variant)", textTransform: "uppercase" }}>Buyer Trust Profile</div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--on-surface)", marginTop: "2px" }}>{previewBuyerName}</div>
+                  </div>
+                  <span style={{
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    background: lookup.onTimePaymentRate > 85 ? "#d4f3dd" : lookup.onTimePaymentRate > 70 ? "#ffeab3" : "#ffe1de",
+                    color: lookup.onTimePaymentRate > 85 ? "#1f8a3f" : lookup.onTimePaymentRate > 70 ? "#9a6400" : "#c8322c"
+                  }}>
+                    {lookup.onTimePaymentRate > 85 ? "🟢 LOW RISK" : lookup.onTimePaymentRate > 70 ? "🟡 MED RISK" : "🔴 HIGH RISK"}
+                  </span>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", fontSize: "12px", marginBottom: "8px" }}>
+                  <div>
+                    <span style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>Trust Tier</span>
+                    <div style={{ fontWeight: 700, color: "var(--on-surface)" }}>{lookup.financialTrustTier}</div>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>Score</span>
+                    <div style={{ fontWeight: 700, color: "var(--on-surface)" }}>{lookup.assistScore}</div>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>On-time Rate</span>
+                    <div style={{ fontWeight: 700, color: "var(--on-surface)" }}>{lookup.onTimePaymentRate}%</div>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>Agreements</span>
+                    <div style={{ fontWeight: 700, color: "var(--on-surface)" }}>{lookup.completedAgreements}/{lookup.totalAgreements}</div>
+                  </div>
+                </div>
+
+                {lookup.defaultedAgreements > 0 && (
+                  <div style={{ fontSize: "12px", color: "#c8322c", marginBottom: "8px", padding: "6px 8px", background: "#ffe1de", borderRadius: "4px" }}>
+                    ⚠ {lookup.defaultedAgreements} defaulted agreement{lookup.defaultedAgreements > 1 ? "s" : ""}
+                  </div>
+                )}
+
+                <div style={{ fontSize: "12px", color: "var(--on-surface-variant)", marginTop: "8px", padding: "8px", background: "rgba(0,0,0,0.05)", borderRadius: "4px" }}>
+                  <div style={{ fontWeight: 600, color: "var(--on-surface)", marginBottom: "4px" }}>Recommended credit limit</div>
+                  <div>
+                    {(() => {
+                      const limits: Record<string, string> = {
+                        "NEW": "₦10,000 - ₦50,000",
+                        "GROWING": "₦50,000 - ₦200,000",
+                        "ESTABLISHED": "₦200,000 - ₦500,000",
+                        "TRUSTED": "₦500,000 - ₦2,000,000",
+                        "PREMIER": "₦2,000,000+"
+                      };
+                      return limits[lookup.financialTrustTier] || "₦50,000";
+                    })()}
+                  </div>
+                </div>
+
+                <a href={`/trust/profile/${lookup.buyerName.replace(/\s+/g, "-").toLowerCase()}`} style={{ fontSize: "12px", color: "var(--primary)", fontWeight: 600, textDecoration: "none", marginTop: "8px", display: "block" }}>
+                  View full profile →
+                </a>
+              </div>
+            )}
+
             <div className="trade-document-meta">
               <div>
                 <span>Buyer</span>
                 <strong>{previewBuyerName}</strong>
                 <small>{lookup ? lookup.verificationLevel : buyerPhone ? "Phone invite" : "Pending lookup"}</small>
               </div>
-              <div>
-                <span>Trust score</span>
-                <strong>{lookup ? `${lookup.assistScore} points` : "Pending"}</strong>
-                <small>{lookup ? lookup.confidence : "Review before sending"}</small>
-              </div>
+              {lookup && (
+                <div>
+                  <span>Verification</span>
+                  <strong>{lookup.confidence}</strong>
+                </div>
+              )}
             </div>
             <pre className="trade-document-body">{agreementPreviewBody}</pre>
           </aside>
@@ -549,7 +659,7 @@ export default function TradeCreditPage() {
             <span className="trade-card-kicker">Agreement recorded</span>
             <h2>Trade agreement generated successfully</h2>
             <p>
-              The agreement is recorded in the Assist NG ledger and is awaiting buyer acceptance before becoming active.
+              The agreement is recorded in the Assist ledger and is awaiting buyer acceptance before becoming active.
             </p>
           </div>
           <div className="trade-success-grid">
@@ -569,7 +679,7 @@ export default function TradeCreditPage() {
           <div className="trade-signatory-grid">
             <div>
               <span>Supplier</span>
-              <strong>{session?.user.firstName || "Assist NG"} {session?.user.lastName || "Business"}</strong>
+              <strong>{session?.user.firstName || "Assist"} {session?.user.lastName || "Business"}</strong>
               <small>Signed</small>
             </div>
             <div>
@@ -658,7 +768,16 @@ export default function TradeCreditPage() {
             </div>
           </div>
         ) : (
-          <div className="lending-card-grid">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "1px",
+              backgroundColor: "var(--outline-variant)",
+              borderRadius: "8px",
+              overflow: "hidden"
+            }}
+          >
             {filtered.map((agreement) => {
               const isSupplier = agreement.supplierId === session?.user.id;
               const tone = statusTone(agreement.status);
@@ -671,77 +790,125 @@ export default function TradeCreditPage() {
                 : 0;
               const isBusy = busyAgreementId === agreement.id;
               const repaymentAmount = repaymentAmounts[agreement.id] ?? "";
+              const roleEmoji = isSupplier ? "📤" : "📥";
+
               return (
-                <div className="lending-card" key={agreement.id}>
-                  <div className="lending-card-stripe" style={{ background: tone.color }} />
-                  <div className="lending-card-body">
-                    <div className="lending-card-head">
-                      <span className={`lending-card-role lending-card-role--${isSupplier ? "lender" : "borrower"}`}>
-                        {isSupplier ? "Supplying" : "Buying"}
-                      </span>
-                      <span className="lending-card-status" style={{ color: tone.color }}>
-                        {isOverdue ? "Overdue" : tone.label}
-                      </span>
+                <div
+                  key={agreement.id}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    backgroundColor: "var(--surface)",
+                    padding: "12px 16px",
+                    gap: "8px",
+                    cursor: "pointer",
+                    transition: "background-color 0.2s"
+                  }}
+                  onClick={() => {
+                    if (
+                      (!isSupplier && agreement.status === "PROPOSED") ||
+                      (isSupplier && agreement.status === "PROPOSED") ||
+                      (!isSupplier && agreement.status === "ACTIVE") ||
+                      (isSupplier && isOverdue && agreement.status === "ACTIVE")
+                    ) {
+                      return;
+                    }
+                    window.location.href = `/trade-credit/${agreement.id}`;
+                  }}
+                  onMouseEnter={(e) => {
+                    if (
+                      (!isSupplier && agreement.status === "PROPOSED") ||
+                      (isSupplier && agreement.status === "PROPOSED") ||
+                      (!isSupplier && agreement.status === "ACTIVE") ||
+                      (isSupplier && isOverdue && agreement.status === "ACTIVE")
+                    ) {
+                      return;
+                    }
+                    (e.currentTarget as HTMLElement).style.backgroundColor = "var(--outline-variant)";
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface)";
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <div
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        borderRadius: "8px",
+                        background: tone.color,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "20px",
+                        flexShrink: 0
+                      }}
+                    >
+                      {roleEmoji}
                     </div>
-                    <div className="lending-card-principal">
-                      <span>{agreement.goodsDescription || "Trade credit"}</span>
-                      <strong>₦{agreement.creditAmount.toLocaleString()}</strong>
-                    </div>
-                    <div className="lending-card-meta">
-                      <div>
-                        <span>Outstanding</span>
-                        <strong>₦{agreement.outstanding.toLocaleString()}</strong>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: "14px", fontWeight: 500, lineHeight: 1.4 }}>
+                        {isSupplier ? "Supplying" : "Buying"} • {agreement.goodsDescription || "Trade credit"}
                       </div>
-                      <div>
-                        <span>Due</span>
-                        <strong>{dueDate.toLocaleDateString()}</strong>
+                      <div style={{ fontSize: "12px", color: "var(--on-surface-variant)", lineHeight: 1.4 }}>
+                        {isOverdue ? "Overdue" : tone.label} • Due {dueDate.toLocaleDateString()}
                       </div>
                     </div>
-                    <div className="lending-card-progress">
-                      <div className="lending-card-progress-row">
-                        <span>Repayment</span>
-                        <span>{paidPct}%</span>
-                      </div>
-                      <div className="lending-card-track">
-                        <div className="lending-card-fill" style={{ width: `${paidPct}%`, background: tone.color }} />
+                    <div style={{ textAlign: "right", fontSize: "13px", flexShrink: 0 }}>
+                      <div style={{ fontWeight: 600 }}>₦{agreement.creditAmount.toLocaleString()}</div>
+                      <div style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>
+                        Outstanding: ₦{agreement.outstanding.toLocaleString()}
                       </div>
                     </div>
-                    {!isSupplier && agreement.status === "PROPOSED" ? (
-                      <div className="lending-card-actions">
+                  </div>
+
+                  {(!isSupplier && agreement.status === "PROPOSED") ||
+                  (isSupplier && agreement.status === "PROPOSED") ||
+                  (!isSupplier && agreement.status === "ACTIVE") ||
+                  (isSupplier && isOverdue && agreement.status === "ACTIVE") ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        paddingTop: "8px",
+                        borderTop: "1px solid var(--outline-variant)"
+                      }}
+                    >
+                      {!isSupplier && agreement.status === "PROPOSED" ? (
+                        <>
+                          <button
+                            className="pp-pill-button primary"
+                            disabled={isBusy}
+                            onClick={() => onRespond(agreement.id, "ACCEPTED")}
+                            type="button"
+                            style={{ flex: 1 }}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            className="pp-pill-button ghost"
+                            disabled={isBusy}
+                            onClick={() => onRespond(agreement.id, "DECLINED")}
+                            type="button"
+                            style={{ flex: 1 }}
+                          >
+                            Decline
+                          </button>
+                        </>
+                      ) : null}
+                      {isSupplier && agreement.status === "PROPOSED" ? (
                         <button
-                          className="pp-pill-button primary lending-card-action"
+                          className="pp-pill-button ghost"
                           disabled={isBusy}
-                          onClick={() => onRespond(agreement.id, "ACCEPTED")}
+                          onClick={() => onCancel(agreement.id)}
                           type="button"
+                          style={{ flex: 1 }}
                         >
-                          Accept
+                          Cancel proposal
                         </button>
-                        <button
-                          className="pp-pill-button ghost lending-card-action"
-                          disabled={isBusy}
-                          onClick={() => onRespond(agreement.id, "DECLINED")}
-                          type="button"
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    ) : null}
-                    {isSupplier && agreement.status === "PROPOSED" ? (
-                      <button
-                        className="pp-pill-button ghost lending-card-action"
-                        disabled={isBusy}
-                        onClick={() => onCancel(agreement.id)}
-                        type="button"
-                      >
-                        Cancel proposal
-                      </button>
-                    ) : null}
-                    {!isSupplier && agreement.status === "ACTIVE" ? (
-                      <div className="lending-repay-row">
-                        <label className="form-label" htmlFor={`tc-repay-${agreement.id}`}>
-                          Repayment amount
-                        </label>
-                        <div className="lending-repay-controls">
+                      ) : null}
+                      {!isSupplier && agreement.status === "ACTIVE" ? (
+                        <>
                           <input
                             className="form-input"
                             id={`tc-repay-${agreement.id}`}
@@ -753,32 +920,35 @@ export default function TradeCreditPage() {
                                 [agreement.id]: event.target.value
                               }))
                             }
-                            placeholder="Amount"
+                            placeholder="Repayment amount"
                             type="number"
                             value={repaymentAmount}
+                            style={{ flex: 1, padding: "8px 12px", fontSize: "14px" }}
                           />
                           <button
-                            className="pp-pill-button primary lending-card-action"
+                            className="pp-pill-button primary"
                             disabled={isBusy || !repaymentAmount}
                             onClick={() => onRepay(agreement.id)}
                             type="button"
+                            style={{ flex: 0.8 }}
                           >
                             Repay
                           </button>
-                        </div>
-                      </div>
-                    ) : null}
-                    {isSupplier && isOverdue && agreement.status === "ACTIVE" ? (
-                      <button
-                        className="pp-pill-button ghost lending-card-action"
-                        disabled={isBusy}
-                        onClick={() => onEvaluate(agreement.id)}
-                        type="button"
-                      >
-                        Evaluate overdue
-                      </button>
-                    ) : null}
-                  </div>
+                        </>
+                      ) : null}
+                      {isSupplier && isOverdue && agreement.status === "ACTIVE" ? (
+                        <button
+                          className="pp-pill-button ghost"
+                          disabled={isBusy}
+                          onClick={() => onEvaluate(agreement.id)}
+                          type="button"
+                          style={{ flex: 1 }}
+                        >
+                          Evaluate overdue
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

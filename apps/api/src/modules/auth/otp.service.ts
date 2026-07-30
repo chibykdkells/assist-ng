@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { BadRequestException, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { VerificationPurpose } from "@prisma/client";
+import { BRAND_EMAIL_FROM } from "@assist/shared";
 import { PrismaService } from "../prisma/prisma.service";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -155,7 +156,7 @@ export class OtpService {
     if (!apiKey) {
       throw new Error("RESEND_API_KEY must be set to send email via Resend.");
     }
-    const from = this.configService.get<string>("EMAIL_FROM") ?? "Assist <noreply@assist.ng>";
+    const from = this.configService.get<string>("EMAIL_FROM") ?? BRAND_EMAIL_FROM;
     const subject =
       purpose === "PASSWORD_RESET" ? "Your Assist password reset code" : "Verify your Assist email";
 

@@ -13,7 +13,23 @@ import {
 import { AppShell } from "../components/app-shell";
 import { DocumentReviewModal } from "../components/document-review";
 import { accountTypeFromRole } from "../lib/account-type";
-import { listBusinessCatalog, listDocuments, recordDocument } from "../lib/api";
+import {
+  getBusinessProfile,
+  importBusinessCatalog,
+  listBusinessCatalog,
+  listDocuments,
+  recordDocument,
+  updateBusinessProfile
+} from "../lib/api";
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error("Could not read the file."));
+    reader.readAsDataURL(file);
+  });
+}
 import { useSession } from "../lib/session";
 
 type LineItem = { id: string; description: string; amount: string };
@@ -57,19 +73,30 @@ export default function SendInvoicePage() {
   const [catalog, setCatalog] = useState<BusinessCatalogListResponse>({ items: [] });
   const [selectedGroup, setSelectedGroup] = useState<PublicBusinessDocumentGroup | null>(null);
   const [sentDocumentChannel, setSentDocumentChannel] = useState<"PDF" | "WHATSAPP" | null>(null);
+  // Business logo (data URL) shown on the document; loaded from the profile and
+  // persisted there so it carries across every invoice and receipt.
+  const [logo, setLogo] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [brandingNotice, setBrandingNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!session) return;
     Promise.all([
       listDocuments(session.tokens.accessToken),
-      listBusinessCatalog(session.tokens.accessToken).catch((): BusinessCatalogListResponse => ({ items: [] }))
+      listBusinessCatalog(session.tokens.accessToken).catch((): BusinessCatalogListResponse => ({ items: [] })),
+      getBusinessProfile(session.tokens.accessToken).catch(() => null)
     ])
-      .then(([documents, catalogItems]) => {
+      .then(([documents, catalogItems, profile]) => {
         setRecentDocuments(documents);
         setCatalog(catalogItems);
+        if (profile?.profile) {
+          setLogo(profile.profile.logo);
+          if (profile.profile.businessName) setBusinessName(profile.profile.businessName);
+        }
       })
       .catch(() => {
-        // History and catalog are convenience data for faster sending.
+        // History, catalog and branding are convenience data for faster sending.
       });
   }, [session]);
 
@@ -160,6 +187,66 @@ export default function SendInvoicePage() {
           : item
       )
     );
+  }
+
+  async function onPickLogo(file: File | null) {
+    if (!file || !session) return;
+    if (!file.type.startsWith("image/")) {
+      setBrandingNotice("Choose an image file for your logo.");
+      return;
+    }
+    if (file.size > 1_000_000) {
+      setBrandingNotice("Logo must be under 1MB. Try a smaller image.");
+      return;
+    }
+    setLogoBusy(true);
+    setBrandingNotice(null);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      await updateBusinessProfile(session.tokens.accessToken, { logo: dataUrl });
+      setLogo(dataUrl);
+      setBrandingNotice("Logo saved. It now appears on your invoices and receipts.");
+    } catch (caught) {
+      setBrandingNotice(caught instanceof Error ? caught.message : "Unable to save logo.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function onRemoveLogo() {
+    if (!session) return;
+    setLogoBusy(true);
+    setBrandingNotice(null);
+    try {
+      await updateBusinessProfile(session.tokens.accessToken, { logo: "" });
+      setLogo(null);
+    } catch (caught) {
+      setBrandingNotice(caught instanceof Error ? caught.message : "Unable to remove logo.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function onImportCatalog(file: File | null) {
+    if (!file || !session) return;
+    setImportBusy(true);
+    setBrandingNotice(null);
+    try {
+      const text = await file.text();
+      const result = await importBusinessCatalog(session.tokens.accessToken, text);
+      const refreshed = await listBusinessCatalog(session.tokens.accessToken);
+      setCatalog(refreshed);
+      setBrandingNotice(
+        `Imported ${result.imported} new product${result.imported === 1 ? "" : "s"}` +
+          (result.updated ? `, updated ${result.updated}` : "") +
+          (result.skipped ? `, skipped ${result.skipped} blank row${result.skipped === 1 ? "" : "s"}` : "") +
+          ". Start typing a product name to see them."
+      );
+    } catch (caught) {
+      setBrandingNotice(caught instanceof Error ? caught.message : "Unable to import products.");
+    } finally {
+      setImportBusy(false);
+    }
   }
 
   function duplicateDocument(document: PublicBusinessDocument) {
@@ -319,6 +406,65 @@ export default function SendInvoicePage() {
           </div>
 
           <div className="invoice-form-card">
+            <h3 className="invoice-form-heading">Business branding &amp; products</h3>
+            <div className="branding-row">
+              <div className="branding-logo">
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img alt="Business logo" src={logo} />
+                ) : (
+                  <span className="branding-logo-empty">No logo</span>
+                )}
+              </div>
+              <div className="branding-controls">
+                <span className="branding-label">Logo</span>
+                <span className="branding-hint">Shown on your invoices and receipts. PNG or JPG, under 1MB.</span>
+                <div className="branding-actions">
+                  <label className={`pp-pill-button${logoBusy ? " is-disabled" : ""}`}>
+                    {logoBusy ? "Saving…" : logo ? "Replace logo" : "Upload logo"}
+                    <input
+                      accept="image/*"
+                      disabled={logoBusy}
+                      hidden
+                      onChange={(e) => onPickLogo(e.target.files?.[0] ?? null)}
+                      type="file"
+                    />
+                  </label>
+                  {logo ? (
+                    <button className="ghost-button" disabled={logoBusy} onClick={onRemoveLogo} type="button">
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            <div className="branding-row branding-row--import">
+              <div className="branding-controls">
+                <span className="branding-label">Product list</span>
+                <span className="branding-hint">
+                  Upload a CSV of your products (columns: name, price) to fill autocomplete. From Excel, use “Save as
+                  CSV”. {catalog.items.length} product{catalog.items.length === 1 ? "" : "s"} saved.
+                </span>
+                <div className="branding-actions">
+                  <label className={`pp-pill-button${importBusy ? " is-disabled" : ""}`}>
+                    {importBusy ? "Importing…" : "Import products (CSV)"}
+                    <input
+                      accept=".csv,text/csv"
+                      disabled={importBusy}
+                      hidden
+                      onChange={(e) => onImportCatalog(e.target.files?.[0] ?? null)}
+                      type="file"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {brandingNotice ? <p className="branding-notice">{brandingNotice}</p> : null}
+          </div>
+
+          <div className="invoice-form-card">
             <h3 className="invoice-form-heading">{isReceipt ? "Receipt details" : "Invoice details"}</h3>
             <div className="invoice-field-grid">
               <label className="invoice-field">
@@ -427,9 +573,15 @@ export default function SendInvoicePage() {
         <div className="invoice-preview-col">
           <div className="invoice-doc" id="invoice-doc">
             <div className="invoice-doc-head">
-              <div>
-                <div className="invoice-doc-brand">{businessName || "Your Business"}</div>
-                <div className="invoice-doc-sub">Powered by ASSIST NG</div>
+              <div className="invoice-doc-brand-row">
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img alt="" className="invoice-doc-logo" src={logo} />
+                ) : null}
+                <div>
+                  <div className="invoice-doc-brand">{businessName || "Your Business"}</div>
+                  <div className="invoice-doc-sub">Powered by Assist</div>
+                </div>
               </div>
               <div className="invoice-doc-badge">{docType}</div>
             </div>

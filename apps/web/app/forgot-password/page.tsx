@@ -52,7 +52,7 @@ export default function ForgotPasswordPage() {
         <div className="brand-block">
           <span className="brand-mark">A</span>
           <span>
-            <strong>Assist NG</strong>
+            <strong>Assist</strong>
             <small>Financial Trust Infrastructure</small>
           </span>
         </div>

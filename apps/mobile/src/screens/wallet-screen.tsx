@@ -233,21 +233,27 @@ function describeTransaction(transaction: { type: string; label?: string; provid
 }
 
 function transactionTone(label: string): CatTone {
-  if (label.startsWith("Deposit")) return "deposit";
+  if (label.startsWith("Deposit") || label.includes("funding")) return "deposit";
   if (label.startsWith("Withdrawal")) return "withdrawal";
   if (label.includes("Payout")) return "payout";
   if (label.includes("Recovery")) return "recovery";
-  if (label.includes("P2P") || label.includes("Lending")) return "lending";
+  if (label.includes("Rent") || label.includes("Installment") || label.includes("Salary") || label.includes("Service") || label.includes("Agreement")) return "trade";
+  if (label.includes("P2P") || label.includes("Lending") || label.includes("Loan")) return "lending";
   if (label.includes("Trade")) return "trade";
   return "neutral";
 }
 
 function transactionGlyph(label: string) {
-  if (label.startsWith("Deposit")) return "v";
+  if (label.startsWith("Deposit") || label.includes("funding")) return "v";
   if (label.startsWith("Withdrawal")) return "^";
   if (label.includes("Payout")) return "*";
   if (label.includes("Recovery")) return "R";
-  if (label.includes("P2P") || label.includes("Lending")) return "L";
+  if (label.includes("Rent")) return "⌂";
+  if (label.includes("Installment")) return "▤";
+  if (label.includes("Salary")) return "₦";
+  if (label.includes("Service")) return "◫";
+  if (label.includes("Agreement")) return "↔";
+  if (label.includes("P2P") || label.includes("Lending") || label.includes("Loan")) return "L";
   if (label.includes("Trade")) return "T";
   return ".";
 }

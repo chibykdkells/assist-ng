@@ -46,6 +46,7 @@ export default function GroupsPage() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<CreateForm>(emptyForm);
+  const [showOptions, setShowOptions] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const accountType = accountTypeFromRole(session?.user.role);
@@ -82,6 +83,7 @@ export default function GroupsPage() {
 
   function openCreate() {
     setForm(emptyForm);
+    setShowOptions(false);
     setCreateError(null);
     setCreateOpen(true);
   }
@@ -200,37 +202,70 @@ export default function GroupsPage() {
             </div>
           </div>
         ) : (
-          <div className="groups-card-grid">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "1px",
+              backgroundColor: "var(--outline-variant)",
+              borderRadius: "8px",
+              overflow: "hidden",
+            }}
+          >
             {groups.groups.map((group) => {
               const capLabel = group.memberCap == null ? "Open" : group.memberCap;
-              const fillPct =
-                group.memberCap == null
-                  ? 0
-                  : Math.min(100, Math.round((group.memberCount / group.memberCap) * 100));
               return (
-                <Link className="groups-card" href={`/groups/${group.id}`} key={group.id}>
-                  <div className="groups-card-stripe" style={{ background: statusTone(group.status) }} />
-                  <div className="groups-card-body">
-                    <div className="groups-card-status-row">
-                      <span className="groups-card-status" style={{ color: statusTone(group.status) }}>
-                        {group.status}
-                      </span>
-                      <span className="groups-card-frequency">{group.contributionFrequency}</span>
+                <Link
+                  href={`/groups/${group.id}`}
+                  key={group.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    padding: "12px 16px",
+                    backgroundColor: "var(--surface)",
+                    textDecoration: "none",
+                    color: "inherit",
+                    transition: "background-color 0.2s",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "40px",
+                      height: "40px",
+                      borderRadius: "8px",
+                      background: statusTone(group.status),
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: "20px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    👥
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: "14px", fontWeight: 500, lineHeight: 1.4 }}>{group.name}</div>
+                    <div
+                      style={{
+                        fontSize: "12px",
+                        color: "var(--on-surface-variant)",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {group.status} • {group.contributionFrequency}
                     </div>
-                    <h3 className="groups-card-name">{group.name}</h3>
-                    <div className="groups-card-amount">
-                      <span className="groups-card-amount-eyebrow">Contribution</span>
-                      <strong>₦{Number(group.contributionAmount).toLocaleString()}</strong>
-                      <small>per cycle</small>
-                    </div>
-                    <div className="groups-card-members">
-                      <div className="groups-card-members-row">
-                        <span>Members</span>
-                        <span>{group.memberCount} / {capLabel}</span>
-                      </div>
-                      <div className="groups-card-track">
-                        <div className="groups-card-fill" style={{ width: `${fillPct}%` }} />
-                      </div>
+                  </div>
+                  <div
+                    style={{
+                      textAlign: "right",
+                      fontSize: "13px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div style={{ fontWeight: 600 }}>₦{Number(group.contributionAmount).toLocaleString()}</div>
+                    <div style={{ color: "var(--on-surface-variant)", fontSize: "11px" }}>
+                      {group.memberCount}/{capLabel}
                     </div>
                   </div>
                 </Link>
@@ -248,7 +283,7 @@ export default function GroupsPage() {
             <span className="groups-create-card-eyebrow">For your circle</span>
             <h3>Start a contribution group</h3>
             <p>
-              Set the contribution amount, the cycle frequency, and how many members can join. ASSIST handles the
+              Set the contribution amount, the cycle frequency, and how many members can join. Assist handles the
               schedule, reminders, and payouts so you can focus on the people, not the spreadsheet.
             </p>
             <button className="pp-pill-button primary" onClick={openCreate} type="button">
@@ -320,51 +355,68 @@ export default function GroupsPage() {
                 </label>
               </div>
 
-              <label className="field">
-                <span className="field-label">
-                  Number of members <span className="field-optional">optional</span>
-                </span>
-                <input
-                  className="field-input"
-                  inputMode="numeric"
-                  value={form.memberCap}
-                  onChange={(event) => setForm((prev) => ({ ...prev, memberCap: event.target.value }))}
-                  placeholder="Leave empty to keep inviting"
-                />
-                <span className="field-hint">
-                  Leave empty if you're not sure yet — you can keep inviting members until the group is started.
-                  Once contributions begin, membership locks until the cycle completes.
-                </span>
-              </label>
+              {/* Name, amount and frequency are all a group actually needs.
+                  Member cap and admin fee are real but rarer decisions, so they
+                  fold away rather than padding the form everyone sees. */}
+              <button
+                aria-expanded={showOptions}
+                className="disclosure-toggle"
+                onClick={() => setShowOptions((prev) => !prev)}
+                type="button"
+              >
+                <span>Member limit &amp; admin fee</span>
+                <span aria-hidden="true">{showOptions ? "▴" : "▾"}</span>
+              </button>
 
-              <div className="toggle-field">
-                <div className="toggle-field-copy">
-                  <span className="field-label">Charge an admin fee</span>
-                  <span className="field-hint">A small fee to the admin, applied once per full round.</span>
+              {showOptions ? (
+                <div className="disclosure-panel">
+                  <label className="field">
+                    <span className="field-label">
+                      Number of members <span className="field-optional">optional</span>
+                    </span>
+                    <input
+                      className="field-input"
+                      inputMode="numeric"
+                      value={form.memberCap}
+                      onChange={(event) => setForm((prev) => ({ ...prev, memberCap: event.target.value }))}
+                      placeholder="Leave empty to keep inviting"
+                    />
+                    <span className="field-hint">
+                      Leave empty if you're not sure yet — you can keep inviting members until the group is started.
+                      Once contributions begin, membership locks until the cycle completes.
+                    </span>
+                  </label>
+
+                  <div className="toggle-field">
+                    <div className="toggle-field-copy">
+                      <span className="field-label">Charge an admin fee</span>
+                      <span className="field-hint">A small fee to the admin, applied once per full round.</span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={form.adminFeeEnabled}
+                      aria-label="Charge an admin fee"
+                      className={`toggle-switch${form.adminFeeEnabled ? " on" : ""}`}
+                      onClick={() => setForm((prev) => ({ ...prev, adminFeeEnabled: !prev.adminFeeEnabled }))}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </div>
+
+                  {form.adminFeeEnabled ? (
+                    <label className="field">
+                      <span className="field-label">Admin fee (₦)</span>
+                      <input
+                        className="field-input"
+                        inputMode="numeric"
+                        value={form.adminFeeAmount}
+                        onChange={(event) => setForm((prev) => ({ ...prev, adminFeeAmount: event.target.value }))}
+                        placeholder="1000"
+                      />
+                    </label>
+                  ) : null}
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={form.adminFeeEnabled}
-                  aria-label="Charge an admin fee"
-                  className={`toggle-switch${form.adminFeeEnabled ? " on" : ""}`}
-                  onClick={() => setForm((prev) => ({ ...prev, adminFeeEnabled: !prev.adminFeeEnabled }))}
-                >
-                  <span className="toggle-knob" />
-                </button>
-              </div>
-
-              {form.adminFeeEnabled ? (
-                <label className="field">
-                  <span className="field-label">Admin fee (₦)</span>
-                  <input
-                    className="field-input"
-                    inputMode="numeric"
-                    value={form.adminFeeAmount}
-                    onChange={(event) => setForm((prev) => ({ ...prev, adminFeeAmount: event.target.value }))}
-                    placeholder="1000"
-                  />
-                </label>
               ) : null}
 
               {createError ? <p className="form-error" style={{ margin: 0 }}>{createError}</p> : null}

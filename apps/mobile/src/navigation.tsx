@@ -11,7 +11,7 @@ export type MobileTab =
   | "debtors"
   | "customers"
   | "documents"
-  | "personal-lending"
+  | "agreements"
   | "trust"
   | "groups"
   | "branches"
@@ -88,14 +88,14 @@ export function mobileTabsForRole(role: UserRole): MobileTabDef[] {
     ];
   }
 
-  // INDIVIDUAL users: Home | Wallet | Group Contribution | Trust Score | Account.
+  // INDIVIDUAL users: Home | Wallet | Group Contribution | Trust Profile | Account.
   // Group contribution (esusu) is the most-used feature for individuals, so it
-  // takes a primary tab; Personal Lending moves to the overflow menu.
+  // takes a primary tab; Agreements moves to the overflow menu.
   return [
     { id: "home", label: "Home", icon: "🏠", tone: "software" },
     { id: "wallet", label: "Wallet", icon: "💰", tone: "health" },
     { id: "groups", label: "Group Contribution", icon: "👥", tone: "food" },
-    { id: "trust", label: "Trust Score", icon: "⭐", tone: "office" },
+    { id: "trust", label: "Trust Profile", icon: "⭐", tone: "office" },
     { id: "account", label: "Account", icon: "👤", tone: "neutral" }
   ];
 }
@@ -108,9 +108,9 @@ export function mobileOverflowFor(role: UserRole): MobileOverflowTabDef[] {
     return [
       { id: "branches", label: "Branches", icon: "◫", tone: "utilities" },
       { id: "customers", label: "Customers", icon: "👥", tone: "food" },
-      { id: "trust", label: "Trust Score", icon: "★", tone: "office" },
+      { id: "trust", label: "Trust Profile", icon: "★", tone: "office" },
       { id: "documents", label: "Documents", icon: "D", tone: "office" },
-      { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+      { id: "reports", label: "Support", icon: "📋", tone: "transport" }
     ];
   }
 
@@ -118,17 +118,17 @@ export function mobileOverflowFor(role: UserRole): MobileOverflowTabDef[] {
     // Cooperative managers: Groups, Reports
     return [
       { id: "groups", label: "Groups", icon: "👥", tone: "food" },
-      { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+      { id: "reports", label: "Support", icon: "📋", tone: "transport" }
     ];
   }
 
-  // INDIVIDUAL users: Personal Lending, Cooperatives, Reports.
-  // Group Contribution is now a primary tab, so it leaves the overflow; Personal
-  // Lending takes its place here.
+  // INDIVIDUAL users: Agreements, Cooperatives, Support.
+  // Group Contribution is now a primary tab, so it leaves the overflow;
+  // Agreements takes its place here.
   return [
-    { id: "personal-lending", label: "Personal Lending", icon: "💳", tone: "office" },
+    { id: "agreements", label: "Agreements", icon: "📄", tone: "office" },
     { id: "cooperatives", label: "Cooperatives", icon: "🏛️", tone: "office" },
-    { id: "reports", label: "Reports", icon: "📋", tone: "transport" }
+    { id: "reports", label: "Support", icon: "📋", tone: "transport" }
   ];
 }
 

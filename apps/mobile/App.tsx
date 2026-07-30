@@ -1,4 +1,5 @@
 import { StatusBar } from "expo-status-bar";
+import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -7,6 +8,8 @@ import { useSafeAreaInsets, SafeAreaProvider } from "react-native-safe-area-cont
 import Svg, { Path } from "react-native-svg";
 import {
   ActivityIndicator,
+  Alert,
+  Clipboard,
   Dimensions,
   FlatList,
   Image,
@@ -30,6 +33,7 @@ import type {
   ApiEnvelope,
   AssistScoreResponse,
   BusinessCatalogListResponse,
+  CatalogImportResponse,
   ContributionFrequency,
   ContributionPaymentResponse,
   CooperativeDetailResponse,
@@ -42,7 +46,13 @@ import type {
   CooperativeProposalVoteResponse,
   P2PAgreementActionResponse,
   P2PAgreementCreateResponse,
+  P2PAgreementDetailResponse,
+  P2PAgreementType,
   P2PAgreementsMineListResponse,
+  P2PPaymentMethod,
+  P2PRepaymentSummary,
+  P2PSchedulePeriod,
+  P2PScheduleFrequency,
   TradeCreditAgreementsMineListResponse,
   BusinessProfileResponse,
   CustomersListResponse,
@@ -87,9 +97,18 @@ import type {
   WalletResponse,
   WalletTransactionsListResponse,
   WalletWithdrawResponse,
-  UserRole
+  UserRole,
+  TrustSearchResponse,
+  PublicTrustProfileResponse
 } from "@assist/shared";
-import { atsEventLabel, atsEventPoints } from "@assist/shared";
+import {
+  AGREEMENT_TYPES,
+  FREQUENCY_LABELS,
+  PERIOD_NOUNS,
+  atsEventLabel,
+  atsEventPoints,
+  uiSpecFor
+} from "@assist/shared";
 import {
   MobileOverflowMenu,
   MobileTabBar,
@@ -105,6 +124,8 @@ import { groupBusinessDocuments } from "./src/document-groups";
 import { WalletScreen as ExtractedWalletScreen } from "./src/screens/wallet-screen";
 import { AccountScreen } from "./src/screens/utility-screens";
 import { VerificationChecklist } from "./src/screens/trust-checklist";
+import { PublicTrustProfileScreen, type PublicTrustProfile } from "./src/screens/public-trust-profile-screen";
+import { TrustSearchScreen } from "./src/screens/trust-search-screen";
 import { BankLinkCard, DebtorsScreen, groupIntoDebtors } from "./src/screens/debtors-screen";
 import { CustomersScreen } from "./src/screens/customers-screen";
 import {
@@ -162,8 +183,9 @@ const defaultApiBaseUrl = "http://192.168.100.4:3007/api";
 let currentApiBaseUrl = defaultApiBaseUrl; // Will be updated by App component if needed
 
 function deriveWebBaseUrl(apiUrl: string): string {
-  // PRODUCTION SWITCH: set EXPO_PUBLIC_WEB_URL=https://assist.ng to point every
-  // shareable link (agreement PDF preview + buyer accept page) at the live site.
+  // PRODUCTION SWITCH: set EXPO_PUBLIC_WEB_URL=https://assist.africa to point
+  // every shareable link (agreement PDF preview + buyer accept page) at the live
+  // site. New regional domains need only this env var + DNS — no code change.
   const explicitWebUrl = process.env.EXPO_PUBLIC_WEB_URL;
   if (explicitWebUrl) {
     return explicitWebUrl.replace(/\/$/, "");
@@ -298,7 +320,7 @@ function AppContent() {
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
   const [email, setEmail] = useState("admin@assist.local");
   const [phone, setPhone] = useState("+2348012345678");
-  const [firstName, setFirstName] = useState("Assist NG");
+  const [firstName, setFirstName] = useState("Assist");
   const [lastName, setLastName] = useState("Member");
   const [password, setPassword] = useState("Password123!");
   const [selectedAccountRole, setSelectedAccountRole] = useState<AccountRole>("INDIVIDUAL_USER");
@@ -317,11 +339,14 @@ function AppContent() {
   const [nextVerificationStep, setNextVerificationStep] =
     useState<RegisterResponse["nextStep"] | AuthVerificationResponse["nextStep"] | null>(null);
   const [session, setSession] = useState<LoginResponse | null>(null);
+  const [viewingPublicProfile, setViewingPublicProfile] = useState<PublicTrustProfile | null>(null);
+  const [loadingPublicProfile, setLoadingPublicProfile] = useState(false);
+  const [searchingTrustProfile, setSearchingTrustProfile] = useState(false);
   const [groups, setGroups] = useState<PublicGroup[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<PublicGroup | null>(null);
   const [selectedGroupDetail, setSelectedGroupDetail] = useState<GroupDetailResponse | null>(null);
-  const [joinMessage, setJoinMessage] = useState("I would like to join this Assist NG group.");
-  const [newGroupName, setNewGroupName] = useState("Assist NG Round");
+  const [joinMessage, setJoinMessage] = useState("I would like to join this Assist group.");
+  const [newGroupName, setNewGroupName] = useState("Assist Round");
   const [newContributionAmount, setNewContributionAmount] = useState("5000");
   const [newContributionFrequency, setNewContributionFrequency] = useState<ContributionFrequency>("MONTHLY");
   const [newMemberCap, setNewMemberCap] = useState("12");
@@ -334,8 +359,8 @@ function AppContent() {
   const [myCooperativeInvitations, setMyCooperativeInvitations] = useState<CooperativeMyInvitationsListResponse>({
     invitations: []
   });
-  const [newCooperativeName, setNewCooperativeName] = useState("Assist NG Cooperative");
-  const [newCooperativeLegalName, setNewCooperativeLegalName] = useState("Assist NG Cooperative Society Limited");
+  const [newCooperativeName, setNewCooperativeName] = useState("Assist Cooperative");
+  const [newCooperativeLegalName, setNewCooperativeLegalName] = useState("Assist Cooperative Society Limited");
   const [newCooperativeRegistrationNumber, setNewCooperativeRegistrationNumber] = useState("");
   const [newCooperativeTin, setNewCooperativeTin] = useState("");
   const [newCooperativeCertificateReference, setNewCooperativeCertificateReference] = useState("mock-cert-mobile");
@@ -363,15 +388,29 @@ function AppContent() {
     { document: PublicBusinessDocument; nonce: number } | null
   >(null);
   const [sentDocuments, setSentDocuments] = useState<DocumentsListResponse>({ documents: [] });
+  // Agreements span types, not just lending — `borrower*` here means "the party
+  // who owes" (tenant/buyer/employee), matching the API's field naming.
+  const [p2pAgreementType, setP2pAgreementType] = useState<P2PAgreementType | null>(null);
   const [p2pBorrowerEmail, setP2pBorrowerEmail] = useState("");
   const [p2pBorrowerName, setP2pBorrowerName] = useState("");
-  const [p2pPrincipalAmount, setP2pPrincipalAmount] = useState("10000");
-  const [p2pInterestAmount, setP2pInterestAmount] = useState("1000");
+  const [p2pPrincipalAmount, setP2pPrincipalAmount] = useState("");
+  const [p2pInterestEnabled, setP2pInterestEnabled] = useState(false);
+  const [p2pInterestAmount, setP2pInterestAmount] = useState("");
+  const [p2pSubjectReference, setP2pSubjectReference] = useState("");
+  const [p2pDepositAmount, setP2pDepositAmount] = useState("");
+  const [p2pScheduleFrequency, setP2pScheduleFrequency] = useState<P2PScheduleFrequency>("ONE_OFF");
+  const [p2pPeriodCount, setP2pPeriodCount] = useState("1");
+  const [p2pStartAt, setP2pStartAt] = useState("");
   const [p2pPurpose, setP2pPurpose] = useState("");
   const [p2pBorrowerPhone, setP2pBorrowerPhone] = useState("");
   const [p2pBorrowerWhatsappOptIn, setP2pBorrowerWhatsappOptIn] = useState(false);
   const [p2pDueAt, setP2pDueAt] = useState("");
   const [p2pRepaymentAmount, setP2pRepaymentAmount] = useState("");
+  // How the payer says they paid — through Assist, or reported as paid outside it.
+  const [p2pPayMethod, setP2pPayMethod] = useState<P2PPaymentMethod>("WALLET");
+  const [p2pPayReference, setP2pPayReference] = useState("");
+  const [p2pBorrowerLookup, setP2pBorrowerLookup] = useState<any>(null);
+  const [p2pIsLookingUpBorrower, setP2pIsLookingUpBorrower] = useState(false);
   const [tradeCreditRepaymentAmount, setTradeCreditRepaymentAmount] = useState("");
   const [myReports, setMyReports] = useState<ReportsMineListResponse>({ reports: [] });
   const [reportCategory, setReportCategory] = useState<ReportCategory>("OTHER");
@@ -389,7 +428,7 @@ function AppContent() {
   const [stateName, setStateName] = useState("Lagos");
   const [lga, setLga] = useState("Ikeja");
   const [city, setCity] = useState("Ikeja");
-  const [address, setAddress] = useState("1 Assist NG Way, Ikeja");
+  const [address, setAddress] = useState("1 Assist Way, Ikeja");
   const [nin, setNin] = useState("12345678901");
   const [bvn, setBvn] = useState("10987654321");
   const [selfieReference, setSelfieReference] = useState("mock-selfie-mobile");
@@ -644,6 +683,57 @@ function AppContent() {
       );
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "Unable to verify business registration.");
+    }
+  }
+
+  async function onUploadBusinessLogo() {
+    if (!session) return;
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.5, base64: true, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+    if (result.canceled || !result.assets[0]?.base64) return;
+    const asset = result.assets[0];
+    const mime = asset.mimeType ?? "image/jpeg";
+    const dataUrl = `data:${mime};base64,${asset.base64}`;
+    // ~1MB base64 cap mirrors the API DTO limit; a downscaled logo is far under.
+    if (dataUrl.length > 1_400_000) {
+      setMessage("That image is too large. Pick a smaller logo.");
+      return;
+    }
+    try {
+      const next = await updateBusinessProfile(session.tokens.accessToken, { logo: dataUrl });
+      setBusinessProfile(next);
+      setMessage("Logo saved. It now appears on your invoices and receipts.");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to save logo.");
+    }
+  }
+
+  async function onImportProductsCsv() {
+    if (!session) return;
+    const picked = await DocumentPicker.getDocumentAsync({
+      // Accept text/* too: many phones tag a .csv as text/plain or
+      // application/octet-stream, and a strict text/csv filter hides the file.
+      type: ["text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel"],
+      copyToCacheDirectory: true
+    });
+    if (picked.canceled || !picked.assets[0]?.uri) return;
+    try {
+      // fetch() reads the local file:// uri as text without expo-file-system.
+      const csv = await fetch(picked.assets[0].uri).then((r) => r.text());
+      if (!csv.trim()) {
+        setMessage("That file looks empty.");
+        return;
+      }
+      const result = await importBusinessCatalog(session.tokens.accessToken, csv);
+      // Refresh so the imported products show up in item autocomplete.
+      setBusinessCatalog(await listBusinessCatalog(session.tokens.accessToken));
+      setMessage(
+        `Imported ${result.imported} new product${result.imported === 1 ? "" : "s"}` +
+          (result.updated ? `, updated ${result.updated}` : "") +
+          (result.skipped ? `, skipped ${result.skipped} blank row${result.skipped === 1 ? "" : "s"}` : "") +
+          ". Start typing a product name on an invoice to see them."
+      );
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to import products.");
     }
   }
 
@@ -979,13 +1069,69 @@ function AppContent() {
     }
   }
 
+  async function onLookupP2PBorrower() {
+    if (!session || !p2pAgreementType || !p2pBorrowerEmail.trim()) return;
+    setP2pIsLookingUpBorrower(true);
+    try {
+      // Use type-specific lookup for all agreement types (LENDING, RENT, SERVICE, INSTALLMENT, SALARY_ADVANCE)
+      const endpoint = p2pAgreementType === "LENDING"
+        ? `${apiBaseUrl}/p2p-agreements/lookup-borrower?email=${encodeURIComponent(p2pBorrowerEmail.trim())}`
+        : `${apiBaseUrl}/p2p-agreements/lookup-borrower-by-type?email=${encodeURIComponent(p2pBorrowerEmail.trim())}&type=${p2pAgreementType}`;
+
+      const response = await fetch(endpoint, {
+        headers: { Authorization: `Bearer ${session.tokens.accessToken}` }
+      });
+      const payload = (await response.json()) as { data?: any; error?: any };
+      if (response.ok && payload.data) {
+        setP2pBorrowerLookup(payload.data);
+        // Auto-enable direct debit for high-risk borrowers (LENDING only)
+        if (p2pAgreementType === "LENDING" &&
+            (payload.data.onTimePaymentRate < 70 || payload.data.defaultedAgreementsCount > 0 ||
+             payload.data.financialTrustTier === "NEW" || payload.data.financialTrustTier === "GROWING")) {
+          // For mobile, we'll need to handle this in the P2PLoansCard
+        }
+      } else {
+        setP2pBorrowerLookup(null);
+      }
+    } catch (caught) {
+      setP2pBorrowerLookup(null);
+    } finally {
+      setP2pIsLookingUpBorrower(false);
+    }
+  }
+
   async function onProposeP2PAgreement(): Promise<PublicP2PAgreement | undefined> {
-    if (!session || (!p2pBorrowerEmail.trim() && !p2pBorrowerPhone.trim()) || !p2pPrincipalAmount || !p2pDueAt) {
-      setMessage("Fill in borrower email or phone, principal, and due date before proposing.");
+    if (!session || !p2pAgreementType) return undefined;
+
+    const spec = uiSpecFor(p2pAgreementType);
+    const isScheduled = p2pScheduleFrequency !== "ONE_OFF";
+    const periodCount = Math.max(1, Number(p2pPeriodCount) || 1);
+    const amount = Number(p2pPrincipalAmount);
+
+    if (!p2pBorrowerEmail.trim() && !p2pBorrowerPhone.trim()) {
+      setMessage(`Add the ${spec.counterpartyLabel.toLowerCase()}'s phone number or Assist email.`);
       return undefined;
     }
     if (!p2pBorrowerEmail.trim() && p2pBorrowerName.trim().length < 2) {
-      setMessage("Add the borrower's name when inviting by phone.");
+      setMessage(`Add the ${spec.counterpartyLabel.toLowerCase()}'s name when inviting by phone.`);
+      return undefined;
+    }
+    if (!Number.isFinite(amount) || amount < 1000) {
+      setMessage("Enter an amount of at least NGN 1,000.");
+      return undefined;
+    }
+    if (spec.subjectLabel && p2pSubjectReference.trim().length < 2) {
+      setMessage(`Add the ${spec.subjectLabel.toLowerCase()}.`);
+      return undefined;
+    }
+    // A schedule derives its end date from the last period, so it needs a start;
+    // a one-off carries its own end-dated due date instead.
+    if (isScheduled && !p2pStartAt) {
+      setMessage("Pick the date this agreement starts.");
+      return undefined;
+    }
+    if (!isScheduled && !p2pDueAt) {
+      setMessage("Pick a due date.");
       return undefined;
     }
 
@@ -994,28 +1140,69 @@ function AppContent() {
 
     try {
       const created = await proposeP2PAgreement(session.tokens.accessToken, {
+        agreementType: p2pAgreementType,
         borrowerEmail: p2pBorrowerEmail.trim() || undefined,
         borrowerName: p2pBorrowerName.trim() || undefined,
-        principalAmount: Number(p2pPrincipalAmount),
-        interestAmount: p2pInterestAmount ? Number(p2pInterestAmount) : undefined,
+        principalAmount: amount,
+        interestEnabled: spec.supportsInterest ? p2pInterestEnabled : undefined,
+        interestAmount: spec.supportsInterest && p2pInterestEnabled ? Number(p2pInterestAmount) || 0 : 0,
+        subjectReference: spec.subjectLabel ? p2pSubjectReference.trim() : undefined,
+        depositAmount: spec.supportsDeposit && p2pDepositAmount ? Number(p2pDepositAmount) : undefined,
+        scheduleFrequency: p2pScheduleFrequency,
+        periodCount: isScheduled ? periodCount : undefined,
+        startAt: isScheduled ? new Date(p2pStartAt).toISOString() : undefined,
         purpose: p2pPurpose.trim() || undefined,
         governingLawCountry: "NG",
-        dueAt: new Date(p2pDueAt).toISOString(),
+        dueAt: isScheduled ? undefined : new Date(p2pDueAt).toISOString(),
         borrowerPhone: p2pBorrowerPhone.trim() || undefined,
         borrowerWhatsappOptIn: p2pBorrowerWhatsappOptIn
       });
+      setP2pAgreementType(null);
       setP2pBorrowerEmail("");
       setP2pBorrowerName("");
+      setP2pPrincipalAmount("");
+      setP2pInterestEnabled(false);
+      setP2pInterestAmount("");
+      setP2pSubjectReference("");
+      setP2pDepositAmount("");
+      setP2pPeriodCount("1");
+      setP2pStartAt("");
+      setP2pDueAt("");
       setP2pPurpose("");
       setP2pBorrowerPhone("");
       setP2pBorrowerWhatsappOptIn(false);
       setMyP2PAgreements(await listMyP2PAgreements(session.tokens.accessToken));
       return created.agreement;
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Unable to propose loan agreement.");
+      setMessage(caught instanceof Error ? caught.message : "Unable to create the agreement.");
       return undefined;
     } finally {
       setLoading("idle");
+    }
+  }
+
+  /**
+   * Picking a type seeds the cadence defaults. RENT lands on ANNUAL × 2 because
+   * Nigerian rent is paid yearly and upfront — a two-year tenancy is the common
+   * case, and it is two obligations, not twenty-four.
+   */
+  function onPickP2PType(type: P2PAgreementType) {
+    const spec = uiSpecFor(type);
+    const frequency = spec.allowedFrequencies[0];
+    setP2pAgreementType(type);
+    setP2pScheduleFrequency(frequency);
+    setP2pPeriodCount(frequency === "ONE_OFF" ? "1" : type === "RENT" ? "2" : "6");
+    setMessage(null);
+  }
+
+  async function onLoadP2PDetail(agreementId: string) {
+    if (!session) return undefined;
+    try {
+      return await getP2PAgreementDetail(session.tokens.accessToken, agreementId);
+    } catch {
+      // The card already shows the summary; a failed schedule fetch shouldn't
+      // block the detail sheet from opening.
+      return undefined;
     }
   }
 
@@ -1156,22 +1343,48 @@ function AppContent() {
     }
   }
 
-  async function onRepayP2PAgreement(agreementId: string) {
+  async function onRepayP2PAgreement(agreementId: string): Promise<MakeP2PPaymentResult | undefined> {
     if (!session || !p2pRepaymentAmount || Number(p2pRepaymentAmount) <= 0) {
-      setMessage("Enter a valid repayment amount.");
-      return;
+      setMessage("Enter a valid amount.");
+      return undefined;
     }
 
     setLoading("p2p");
     setMessage(null);
 
     try {
-      await repayP2PAgreement(session.tokens.accessToken, agreementId, Number(p2pRepaymentAmount));
+      const result = await repayP2PAgreement(session.tokens.accessToken, agreementId, {
+        amount: Number(p2pRepaymentAmount),
+        method: p2pPayMethod,
+        payerReference: p2pPayMethod === "WALLET" ? undefined : p2pPayReference.trim() || undefined
+      });
       setP2pRepaymentAmount("");
+      setP2pPayReference("");
       setMyP2PAgreements(await listMyP2PAgreements(session.tokens.accessToken));
-      setMessage("Repayment recorded.");
+      return result;
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Unable to make repayment.");
+      setMessage(caught instanceof Error ? caught.message : "Unable to record the payment.");
+      return undefined;
+    } finally {
+      setLoading("idle");
+    }
+  }
+
+  async function onConfirmP2PRepayment(repaymentId: string, kind: "confirm" | "dispute") {
+    if (!session) return;
+    setLoading("p2p");
+    setMessage(null);
+    try {
+      if (kind === "confirm") {
+        await confirmP2PRepayment(session.tokens.accessToken, repaymentId);
+        setMessage("Payment confirmed.");
+      } else {
+        await disputeP2PRepayment(session.tokens.accessToken, repaymentId);
+        setMessage("Payment disputed.");
+      }
+      setMyP2PAgreements(await listMyP2PAgreements(session.tokens.accessToken));
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Unable to update the payment.");
     } finally {
       setLoading("idle");
     }
@@ -1284,7 +1497,7 @@ function AppContent() {
         collectionMethod: "WALLET",
         contributionAmount,
         contributionFrequency: newContributionFrequency,
-        description: "Created from Assist NG mobile.",
+        description: "Created from Assist mobile.",
         enforcementMode: "STANDARD",
         ...(memberCap !== undefined ? { memberCap } : {}),
         name: newGroupName.trim(),
@@ -1715,6 +1928,61 @@ function AppContent() {
     onSelectMobileTab(tab);
   }
 
+  async function onViewPublicTrustProfile(assistId: string) {
+    if (!session?.tokens.accessToken) {
+      Alert.alert("Error", "You must be logged in to view profiles");
+      return;
+    }
+
+    setLoadingPublicProfile(true);
+    setSearchingTrustProfile(false);
+    try {
+      const response = await fetch(`${currentApiBaseUrl}/trust/profile/${assistId}`, {
+        headers: { Authorization: `Bearer ${session.tokens.accessToken}` }
+      });
+      const data = (await response.json()) as ApiEnvelope<{ profile: PublicTrustProfile }>;
+      if (data.data?.profile) {
+        setViewingPublicProfile(data.data.profile);
+      } else {
+        Alert.alert("Error", "Profile not found");
+      }
+    } catch (error) {
+      Alert.alert("Error", error instanceof Error ? error.message : "Failed to load profile");
+    } finally {
+      setLoadingPublicProfile(false);
+    }
+  }
+
+  async function onShareTrustProfile(assistId: string) {
+    const profileUrl = `${currentWebBaseUrl}/trust/profile/${assistId}`;
+    try {
+      await Sharing.shareAsync(profileUrl, {
+        mimeType: "text/plain",
+        dialogTitle: "Share Trust Profile"
+      });
+    } catch (error) {
+      Alert.alert("Share", `Profile URL: ${profileUrl}`);
+    }
+  }
+
+  async function onShareMyTrustProfile() {
+    if (!session?.user?.assistId) {
+      Alert.alert("Error", "Unable to find your Assist ID");
+      return;
+    }
+
+    const profileUrl = `${currentWebBaseUrl}/trust/profile/${session.user.assistId}`;
+    try {
+      await Sharing.shareAsync(profileUrl, {
+        mimeType: "text/plain",
+        dialogTitle: "Share My Trust Profile"
+      });
+    } catch (error) {
+      // Fallback: show the URL so user can copy it
+      Alert.alert("Share My Profile", `Your profile URL:\n\n${profileUrl}\n\nCopy this link to share with others.`);
+    }
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
@@ -1723,15 +1991,8 @@ function AppContent() {
       >
         <ScrollView contentContainerStyle={styles.container}>
           {!session ? (
-            <View style={styles.header}>
-              <Text style={styles.eyebrow}>ASSIST NG</Text>
-              <Text style={styles.title}>
-                <Text style={styles.titleStatic}>Build, Verify, Trust, Before{"\n"}</Text>
-                <Text style={styles.titleEnding}>{HEADLINE_ENDINGS[headlineIndex]}</Text>
-              </Text>
-              <Text style={styles.body}>
-                Trust as a Service for personal lending, cooperatives management, business credit management, and payments.
-              </Text>
+            <View style={styles.authHeaderMinimal}>
+              <Text style={styles.authLogoText}>assist</Text>
             </View>
           ) : null}
 
@@ -1835,8 +2096,8 @@ function AppContent() {
               {mobileMenuOpen ? (
                 <MobileAccountMenu
                   onAccount={() => onSelectMobileTab("account")}
-                  onChatSupport={() => Linking.openURL("mailto:support@assist.ng")}
-                  onPrivacyPolicy={() => Linking.openURL("https://assist.ng/privacy")}
+                  onChatSupport={() => Linking.openURL("mailto:support@assist.africa")}
+                  onPrivacyPolicy={() => Linking.openURL("https://assist.africa/privacy")}
                   onSignOut={onSignOut}
                 />
               ) : null}
@@ -1849,6 +2110,9 @@ function AppContent() {
                   onNavigateTab={onSelectMobileTab}
                   businessProfile={session.user.role === "GROUP_ADMIN" ? businessProfile.profile : null}
                   onSubmitCac={onSubmitBusinessCac}
+                  onUploadLogo={onUploadBusinessLogo}
+                  onImportProducts={onImportProductsCsv}
+                  productCount={businessCatalog.items.length}
                 />
               ) : null}
 
@@ -1925,6 +2189,7 @@ function AppContent() {
                 onConsent={onConsentToJoinGroup}
                 onInviteMember={onInviteGroupMember}
                 onJoin={onJoinSelectedGroup}
+                onNavigateTab={onSelectMobileTab}
                 onPay={onPay}
                 onProposeMemberExit={onProposeGroupMemberExit}
                 onProposePayoutOrder={onProposeGroupPayoutOrder}
@@ -1953,7 +2218,7 @@ function AppContent() {
                 />
               ) : null}
 
-              {mobileTab === "trust" ? (
+              {mobileTab === "trust" && !viewingPublicProfile && !searchingTrustProfile ? (
                 <>
                   <ScoreCard score={assistScore} isBusiness={session.user.role === "GROUP_ADMIN"} />
                   <VerificationChecklist
@@ -1964,38 +2229,104 @@ function AppContent() {
                     onVerifyIdentity={onVerifyIdentity}
                     phoneVerified={session.user.phoneVerified}
                   />
+
+                  <View style={{ marginHorizontal: 16, marginVertical: 16, gap: 12 }}>
+                    <Pressable
+                      onPress={() => onShareMyTrustProfile()}
+                      style={{
+                        backgroundColor: theme.primary,
+                        paddingVertical: 12,
+                        borderRadius: 8,
+                        alignItems: "center"
+                      }}
+                    >
+                      <Text style={{ color: "white", fontWeight: "600", fontSize: 16 }}>📤 Share My Profile</Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => setSearchingTrustProfile(true)}
+                      style={{
+                        backgroundColor: theme.surfaceContainer,
+                        paddingVertical: 12,
+                        borderRadius: 8,
+                        alignItems: "center"
+                      }}
+                    >
+                      <Text style={{ color: theme.onSurface, fontWeight: "600", fontSize: 16 }}>🔍 Search Trust Profiles</Text>
+                    </Pressable>
+                  </View>
                 </>
               ) : null}
 
-              {mobileTab === "personal-lending" ? (
+              {searchingTrustProfile ? (
+                <TrustSearchScreen
+                  onProfileFound={onViewPublicTrustProfile}
+                  isLoading={loadingPublicProfile}
+                  onGoBack={() => setSearchingTrustProfile(false)}
+                />
+              ) : null}
+
+              {viewingPublicProfile ? (
+                <PublicTrustProfileScreen
+                  profile={viewingPublicProfile}
+                  isLoading={loadingPublicProfile}
+                  onGoBack={() => setViewingPublicProfile(null)}
+                />
+              ) : null}
+
+              {mobileTab === "agreements" ? (
                 <P2PLoansCard
+                  agreementType={p2pAgreementType}
                   agreements={myP2PAgreements.agreements}
                   borrowerEmail={p2pBorrowerEmail}
                   borrowerName={p2pBorrowerName}
                   borrowerPhone={p2pBorrowerPhone}
                   borrowerWhatsappOptIn={p2pBorrowerWhatsappOptIn}
+                  borrowerLookup={p2pBorrowerLookup}
+                  isLookingUpBorrower={p2pIsLookingUpBorrower}
+                  onLookupBorrower={onLookupP2PBorrower}
                   currentUserId={session.user.id}
+                  depositAmount={p2pDepositAmount}
                   disabled={loading !== "idle"}
                   dueAt={p2pDueAt}
+                  interestEnabled={p2pInterestEnabled}
                   interestAmount={p2pInterestAmount}
                   isSubmitting={loading === "p2p"}
                   onCancel={onCancelP2PAgreement}
+                  onConfirmRepayment={onConfirmP2PRepayment}
                   onEvaluate={onEvaluateP2PAgreement}
+                  onLoadDetail={onLoadP2PDetail}
+                  onPickType={onPickP2PType}
                   onPropose={onProposeP2PAgreement}
                   onRepay={onRepayP2PAgreement}
                   onRespond={onRespondToP2PAgreement}
+                  payMethod={p2pPayMethod}
+                  payReference={p2pPayReference}
+                  periodCount={p2pPeriodCount}
                   principalAmount={p2pPrincipalAmount}
                   purpose={p2pPurpose}
                   repaymentAmount={p2pRepaymentAmount}
+                  scheduleFrequency={p2pScheduleFrequency}
+                  setAgreementType={setP2pAgreementType}
                   setBorrowerEmail={setP2pBorrowerEmail}
                   setBorrowerName={setP2pBorrowerName}
                   setBorrowerPhone={setP2pBorrowerPhone}
                   setBorrowerWhatsappOptIn={setP2pBorrowerWhatsappOptIn}
+                  setDepositAmount={setP2pDepositAmount}
                   setDueAt={setP2pDueAt}
+                  setInterestEnabled={setP2pInterestEnabled}
                   setInterestAmount={setP2pInterestAmount}
+                  setPayMethod={setP2pPayMethod}
+                  setPayReference={setP2pPayReference}
+                  setPeriodCount={setP2pPeriodCount}
                   setPrincipalAmount={setP2pPrincipalAmount}
                   setPurpose={setP2pPurpose}
                   setRepaymentAmount={setP2pRepaymentAmount}
+                  setScheduleFrequency={setP2pScheduleFrequency}
+                  setStartAt={setP2pStartAt}
+                  setSubjectReference={setP2pSubjectReference}
+                  startAt={p2pStartAt}
+                  subjectReference={p2pSubjectReference}
                 />
               ) : null}
 
@@ -2003,6 +2334,7 @@ function AppContent() {
                 <InvoiceScreen
                   businessName={businessProfile.profile?.businessName ?? `${session.user.firstName} ${session.user.lastName}`.trim()}
                   businessVerified={Boolean(businessProfile.profile?.verified)}
+                  businessLogo={businessProfile.profile?.logo ?? null}
                   catalogItems={businessCatalog.items}
                   onSetupTradeCredit={(payload) => {
                     setTradeCreditPrefill({ ...payload, nonce: Date.now() });
@@ -2232,31 +2564,35 @@ function AppContent() {
               ) : null}
             </>
           ) : (
-            <View style={styles.card}>
+            <View style={styles.authCard}>
               {authMode === "login" ? (
                 <>
-                  <Text style={styles.eyebrow}>WELCOME BACK</Text>
-                  <Text style={styles.cardTitle}>Sign in to ASSIST</Text>
-                  <Field
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    label="Email address"
-                    onChangeText={setEmail}
-                    placeholder="Enter your email"
-                    value={email}
-                  />
-                  <Field
-                    label="Password"
-                    onChangeText={setPassword}
-                    placeholder="Enter your password"
-                    secureTextEntry
-                    value={password}
-                  />
+                  <View style={styles.authCardHeader}>
+                    <Text style={styles.authCardTitle}>Welcome back</Text>
+                    <Text style={styles.authCardSubtitle}>Sign in to your account</Text>
+                  </View>
+                  <View style={styles.authCardFields}>
+                    <Field
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      label="Email address"
+                      onChangeText={setEmail}
+                      placeholder="your@email.com"
+                      value={email}
+                    />
+                    <Field
+                      label="Password"
+                      onChangeText={setPassword}
+                      placeholder="••••••••"
+                      secureTextEntry
+                      value={password}
+                    />
+                  </View>
                   <Pressable
                     accessibilityRole="button"
                     disabled={loading !== "idle"}
                     onPress={onLogin}
-                    style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                    style={[styles.primaryButton, styles.authPrimaryButton, loading !== "idle" && styles.buttonDisabled]}
                   >
                     {loading === "login" ? (
                       <ActivityIndicator color="#ffffff" />
@@ -2264,45 +2600,51 @@ function AppContent() {
                       <Text style={styles.primaryButtonText}>Sign in</Text>
                     )}
                   </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => { setAuthMode("forgot"); setForgotStep("request"); }}
-                    style={styles.authFooterLink}
-                  >
-                    <Text style={styles.authFooterTextStrong}>Forgot password?</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => { setAuthMode("register"); setRegisterStep("type"); }} style={styles.authFooterLink}>
-                    <Text style={styles.authFooterText}>
-                      New to ASSIST? <Text style={styles.authFooterTextStrong}>Create an account</Text>
-                    </Text>
-                  </Pressable>
+                  <View style={styles.authDivider} />
+                  <View style={styles.authFooterContainer}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => { setAuthMode("forgot"); setForgotStep("request"); }}
+                      style={styles.authFooterLinkModern}
+                    >
+                      <Text style={styles.authFooterTextLink}>Forgot password?</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => { setAuthMode("register"); setRegisterStep("type"); }} style={styles.authFooterLinkModern}>
+                      <Text style={styles.authFooterTextLink}>Create account</Text>
+                    </Pressable>
+                  </View>
                 </>
               ) : null}
 
               {authMode === "forgot" ? (
-                <>
-                  <Text style={styles.cardTitle}>
-                    {forgotStep === "request" ? "Reset your password" : "Enter your reset code"}
-                  </Text>
-                  <Text style={styles.body}>
-                    {forgotStep === "request"
-                      ? "Enter your account email and we'll send you a reset code."
-                      : `If an account exists for ${email.trim()}, a reset code is on its way. In this environment any 4+ character code is accepted.`}
-                  </Text>
+                <View style={styles.authCard}>
+                  <View style={styles.authCardHeader}>
+                    <Text style={styles.authCardTitle}>
+                      {forgotStep === "request" ? "Reset password" : "Confirm code"}
+                    </Text>
+                    <Text style={styles.authCardSubtitle}>
+                      {forgotStep === "request"
+                        ? "We'll send you a reset code to your email."
+                        : `Check your email for the code.`}
+                    </Text>
+                  </View>
                   {forgotStep === "request" ? (
                     <>
-                      <Field
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                        label="Email"
-                        onChangeText={setEmail}
-                        value={email}
-                      />
+                      <View style={styles.authCardFields}>
+                        <Field
+                          autoCapitalize="none"
+                          keyboardType="email-address"
+                          label="Email address"
+                          onChangeText={setEmail}
+                          placeholder="your@email.com"
+                          value={email}
+                        />
+                      </View>
                       <Pressable
                         accessibilityRole="button"
                         disabled={loading !== "idle"}
                         onPress={onRequestPasswordReset}
-                        style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                        style={[styles.primaryButton, styles.authPrimaryButton, loading !== "idle" && styles.buttonDisabled]}
                       >
                         {loading === "login" ? (
                           <ActivityIndicator color="#ffffff" />
@@ -2313,18 +2655,21 @@ function AppContent() {
                     </>
                   ) : (
                     <>
-                      <Field label="Reset code" onChangeText={setResetToken} value={resetToken} />
-                      <Field
-                        label="New password (at least 8 characters)"
-                        onChangeText={setResetNewPassword}
-                        secureTextEntry
-                        value={resetNewPassword}
-                      />
+                      <View style={styles.authCardFields}>
+                        <Field label="Reset code" onChangeText={setResetToken} value={resetToken} placeholder="••••" />
+                        <Field
+                          label="New password"
+                          onChangeText={setResetNewPassword}
+                          placeholder="••••••••"
+                          secureTextEntry
+                          value={resetNewPassword}
+                        />
+                      </View>
                       <Pressable
                         accessibilityRole="button"
                         disabled={loading !== "idle"}
                         onPress={onSubmitPasswordReset}
-                        style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                        style={[styles.primaryButton, styles.authPrimaryButton, loading !== "idle" && styles.buttonDisabled]}
                       >
                         {loading === "login" ? (
                           <ActivityIndicator color="#ffffff" />
@@ -2335,23 +2680,25 @@ function AppContent() {
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => setForgotStep("request")}
-                        style={styles.authFooterLink}
+                        style={styles.authFooterLinkModern}
                       >
-                        <Text style={styles.authFooterText}>Use a different email</Text>
+                        <Text style={styles.authFooterTextLink}>Try a different email</Text>
                       </Pressable>
                     </>
                   )}
-                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLink}>
-                    <Text style={styles.authFooterText}>
-                      Remembered it? <Text style={styles.authFooterTextStrong}>Back to sign in</Text>
-                    </Text>
+                  <View style={styles.authDivider} />
+                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLinkModern}>
+                    <Text style={styles.authFooterTextLink}>← Back to sign in</Text>
                   </Pressable>
-                </>
+                </View>
               ) : null}
 
               {authMode === "register" && registerStep === "type" ? (
-                <>
-                  <Text style={[styles.cardTitle, { textAlign: "center" }]}>Join the Trust Network</Text>
+                <View style={styles.authCard}>
+                  <View style={styles.authCardHeader}>
+                    <Text style={styles.authCardTitle}>Create account</Text>
+                    <Text style={styles.authCardSubtitle}>What type of account?</Text>
+                  </View>
                   <AccountTypeCarousel
                     onSelect={setSelectedAccountRole}
                     options={accountRoleOptions}
@@ -2360,62 +2707,68 @@ function AppContent() {
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => setRegisterStep("form")}
-                    style={styles.primaryButton}
+                    style={[styles.primaryButton, styles.authPrimaryButton]}
                   >
                     <Text style={styles.primaryButtonText}>Continue</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLink}>
-                    <Text style={styles.authFooterText}>
-                      Already have an account? <Text style={styles.authFooterTextStrong}>Log in</Text>
-                    </Text>
+                  <View style={styles.authDivider} />
+                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLinkModern}>
+                    <Text style={styles.authFooterTextLink}>Already have an account? Log in</Text>
                   </Pressable>
-                </>
+                </View>
               ) : null}
 
               {authMode === "register" && registerStep === "form" ? (
-                <>
+                <View style={styles.authCard}>
                   <Pressable accessibilityRole="button" onPress={() => setRegisterStep("type")} style={styles.authBackChip}>
-                    <Text style={styles.authBackChipText}>‹ {accountRoleOptions.find((option) => option.role === selectedAccountRole)?.title} account · Change</Text>
+                    <Text style={styles.authBackChipText}>‹ Change account type</Text>
                   </Pressable>
-                  <Text style={styles.cardTitle}>Create your account</Text>
-                  <Text style={styles.body}>
-                    {accountRoleOptions.find((option) => option.role === selectedAccountRole)?.description}
-                  </Text>
-                  <View style={styles.formGrid}>
-                    <Field label="First name" onChangeText={setFirstName} value={firstName} />
-                    <Field label="Last name" onChangeText={setLastName} value={lastName} />
+                  <View style={styles.authCardHeader}>
+                    <Text style={styles.authCardTitle}>Create account</Text>
+                    <Text style={styles.authCardSubtitle}>
+                      {accountRoleOptions.find((option) => option.role === selectedAccountRole)?.description}
+                    </Text>
                   </View>
-                  {selectedAccountRole === "GROUP_ADMIN" ? (
+                  <View style={styles.authCardFields}>
+                    <View style={styles.formGrid}>
+                      <Field label="First name" onChangeText={setFirstName} value={firstName} />
+                      <Field label="Last name" onChangeText={setLastName} value={lastName} />
+                    </View>
+                    {selectedAccountRole === "GROUP_ADMIN" ? (
+                      <Field
+                        label="Business name"
+                        onChangeText={setSignupBusinessName}
+                        value={signupBusinessName}
+                      />
+                    ) : null}
                     <Field
-                      label="Business name (as your customers know it)"
-                      onChangeText={setSignupBusinessName}
-                      value={signupBusinessName}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      label="Email address"
+                      onChangeText={setEmail}
+                      placeholder="your@email.com"
+                      value={email}
                     />
-                  ) : null}
-                  <Field
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    label="Email"
-                    onChangeText={setEmail}
-                    value={email}
-                  />
-                  <Field
-                    keyboardType="phone-pad"
-                    label="Phone"
-                    onChangeText={setPhone}
-                    value={phone}
-                  />
-                  <Field
-                    label="Password"
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    value={password}
-                  />
+                    <Field
+                      keyboardType="phone-pad"
+                      label="Phone number"
+                      onChangeText={setPhone}
+                      placeholder="+234..."
+                      value={phone}
+                    />
+                    <Field
+                      label="Password"
+                      onChangeText={setPassword}
+                      placeholder="••••••••"
+                      secureTextEntry
+                      value={password}
+                    />
+                  </View>
                   <Pressable
                     accessibilityRole="button"
                     disabled={loading !== "idle"}
                     onPress={onRegister}
-                    style={[styles.primaryButton, loading !== "idle" && styles.buttonDisabled]}
+                    style={[styles.primaryButton, styles.authPrimaryButton, loading !== "idle" && styles.buttonDisabled]}
                   >
                     {loading === "register" ? (
                       <ActivityIndicator color="#ffffff" />
@@ -2423,12 +2776,11 @@ function AppContent() {
                       <Text style={styles.primaryButtonText}>Create account</Text>
                     )}
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLink}>
-                    <Text style={styles.authFooterText}>
-                      Already have an account? <Text style={styles.authFooterTextStrong}>Log in</Text>
-                    </Text>
+                  <View style={styles.authDivider} />
+                  <Pressable accessibilityRole="button" onPress={() => setAuthMode("login")} style={styles.authFooterLinkModern}>
+                    <Text style={styles.authFooterTextLink}>Already have an account? Log in</Text>
                   </Pressable>
-                </>
+                </View>
               ) : null}
 
               {authMode === "verify" ? (
@@ -2785,6 +3137,107 @@ function WalletHeroCard({
 
 type TradeCreditPrefill = { nonce: number; buyerPhone: string; creditAmount: string; goodsDescription: string };
 
+/** "year" -> "Year", so schedule rows read "Year 2" / "Month 3". */
+function capitalise(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/**
+ * Turns a raw enum into human text: READY_TO_PAY -> "Ready to pay",
+ * MONTHLY -> "Monthly", NEEDS_ATTENTION -> "Needs attention". Users should never
+ * see SCREAMING_SNAKE_CASE.
+ */
+function humanizeEnum(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .toLowerCase()
+    .split("_")
+    .join(" ")
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** Status colour for a group card, mirroring the web statusTone(). */
+function groupStatusTone(status: string): string {
+  if (status === "ACTIVE") return theme.primary;
+  if (status === "PENDING" || status === "SETUP" || status === "OPEN") return theme.warning;
+  return theme.onSurfaceVariant;
+}
+
+function payMethodLabel(method: P2PPaymentMethod): string {
+  if (method === "WALLET") return "Assist wallet";
+  if (method === "BANK_TRANSFER") return "Bank transfer";
+  if (method === "CASH") return "Cash";
+  return "Other";
+}
+
+/**
+ * WhatsApp share for a payment receipt. For a reported (unconfirmed) payment the
+ * link carries the confirm token and the growth copy inviting the payee in.
+ */
+function buildReceiptShareUrl(input: {
+  repayment: P2PRepaymentSummary;
+  agreement: PublicP2PAgreement;
+  shareToken: string | null;
+}): string {
+  const { repayment, agreement, shareToken } = input;
+  const spec = uiSpecFor(agreement.agreementType);
+  const lines = [
+    `✓ Paid via Assist — receipt ${repayment.receiptNumber}`,
+    `NGN ${repayment.amount.toLocaleString()} for ${spec.documentTitle.toLowerCase()}${
+      agreement.subjectReference ? ` (${agreement.subjectReference})` : ""
+    }.`
+  ];
+  if (repayment.confirmation !== "WITNESSED" && shareToken) {
+    lines.push(
+      "",
+      `Confirm you received it: ${webAppUrl(`/receipts/${repayment.id}?token=${shareToken}`)}`,
+      "",
+      `On Assist you can document your ${spec.obligorLabel.toLowerCase()}s, issue receipts, and send payment reminders — at zero cost. Get started free.`
+    );
+  } else {
+    lines.push("", `View receipt: ${webAppUrl(`/receipts/${repayment.id}`)}`);
+  }
+  return `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+/**
+ * A centered, z-indexed success overlay — the global-standard pattern for a
+ * confirmation. Previously these were inline <View>s rendered at the top of a
+ * screen, which pushed the page content down instead of floating over it.
+ * Rendering inside a <Modal transparent> lifts it above everything.
+ */
+function SuccessModal({
+  visible,
+  onClose,
+  kicker,
+  title,
+  body,
+  children
+}: {
+  visible: boolean;
+  onClose: () => void;
+  kicker: string;
+  title: string;
+  body?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+      <View style={styles.successOverlay}>
+        <View style={styles.successCard}>
+          <View style={styles.successMark}>
+            <Text style={styles.successMarkText}>✓</Text>
+          </View>
+          <Text style={styles.successKicker}>{kicker}</Text>
+          <Text style={styles.successTitle}>{title}</Text>
+          {body ? <Text style={styles.successBody}>{body}</Text> : null}
+          {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function invoiceWhatsAppNumber(raw: string): string {
   const digits = raw.replace(/[^\d]/g, "");
   if (digits.startsWith("234")) return digits;
@@ -2800,6 +3253,7 @@ function newInvoiceItem(description = "", quantity = "", unitCost = ""): Invoice
 function buildInvoiceHtml(params: {
   businessName: string;
   businessVerified?: boolean;
+  logo?: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
@@ -2808,7 +3262,7 @@ function buildInvoiceHtml(params: {
   amountPaid: number;
   balance: number;
 }): string {
-  const { businessName, businessVerified, customerName, customerPhone, customerEmail, items, totalSold, amountPaid, balance } = params;
+  const { businessName, businessVerified, logo, customerName, customerPhone, customerEmail, items, totalSold, amountPaid, balance } = params;
   const rows = items
     .filter((i) => i.description)
     .map((i) => {
@@ -2843,7 +3297,10 @@ function buildInvoiceHtml(params: {
     .verified { display: inline-block; background: #d4f3dd; color: #0a4a1f; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 900; margin-left: 8px; vertical-align: middle; }
   </style></head><body>
     <div class="head">
-      <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}${businessVerified ? '<span class="verified">✓ VERIFIED BUSINESS</span>' : ""}</div><div class="sub">Powered by ASSIST NG</div></div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${logo ? `<img src="${logo}" style="width:48px;height:48px;border-radius:8px;object-fit:contain;"/>` : ""}
+        <div><div class="brand">${(businessName || "Your Business").replace(/</g, "&lt;")}${businessVerified ? '<span class="verified">✓ VERIFIED BUSINESS</span>' : ""}</div><div class="sub">Powered by Assist</div></div>
+      </div>
       <div class="badge">INVOICE</div>
     </div>
     <div class="meta">
@@ -2858,7 +3315,7 @@ function buildInvoiceHtml(params: {
       ${balanceRow}
     </table>
     <div class="note">Thank you for your business. Please arrange payment at your earliest convenience.</div>
-    <div class="foot">Generated with ASSIST NG · assist.ng</div>
+    <div class="foot">Generated with Assist · assist.africa</div>
   </body></html>`;
 }
 
@@ -2992,6 +3449,7 @@ function DocumentHistory({
 function InvoiceScreen({
   businessName: initialBusinessName,
   businessVerified = false,
+  businessLogo = null,
   catalogItems = [],
   onSetupTradeCredit,
   savedCustomers = [],
@@ -3002,6 +3460,7 @@ function InvoiceScreen({
 }: {
   businessName: string;
   businessVerified?: boolean;
+  businessLogo?: string | null;
   catalogItems?: PublicBusinessCatalogItem[];
   onSetupTradeCredit: (payload: { buyerPhone: string; creditAmount: string; goodsDescription: string }) => void;
   savedCustomers?: PublicBusinessCustomer[];
@@ -3015,6 +3474,8 @@ function InvoiceScreen({
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  // Which item row is being edited, for showing filtered product suggestions.
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
 
   // Customer info (both paths)
   const [customerName, setCustomerName] = useState("");
@@ -3136,21 +3597,6 @@ function InvoiceScreen({
     );
   }
 
-  function applyCatalogItem(catalogItem: PublicBusinessCatalogItem) {
-    setItems((current) => {
-      const emptyIndex = current.findIndex((item) => !item.description.trim());
-      const nextItem = newInvoiceItem(
-        catalogItem.name,
-        "1",
-        catalogItem.unitPrice ? String(catalogItem.unitPrice) : ""
-      );
-      if (emptyIndex === -1) {
-        return [...current, nextItem];
-      }
-      return current.map((item, index) => (index === emptyIndex ? nextItem : item));
-    });
-  }
-
   function removeItem(id: string) {
     setItems((c) => c.length > 1 ? c.filter((i) => i.id !== id) : c);
   }
@@ -3166,6 +3612,7 @@ function InvoiceScreen({
       const html = buildInvoiceHtml({
         businessName: initialBusinessName,
         businessVerified,
+        logo: businessLogo,
         customerName,
         customerPhone,
         customerEmail,
@@ -3376,30 +3823,25 @@ function InvoiceScreen({
           <View style={styles.card}>
             <Text style={styles.cardKicker}>Items sold</Text>
             {catalogItems.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8, paddingBottom: 10 }}
-              >
-                {catalogItems.slice(0, 12).map((catalogItem) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    key={catalogItem.id}
-                    onPress={() => applyCatalogItem(catalogItem)}
-                    style={styles.lendingFilterPill}
-                  >
-                    <Text style={styles.lendingFilterPillText}>
-                      {catalogItem.name}
-                      {catalogItem.unitPrice ? ` · NGN ${catalogItem.unitPrice.toLocaleString()}` : ""}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <Text style={styles.catalogHint}>Start typing to match your saved products.</Text>
             ) : null}
-            {items.map((item) => (
-              <View key={item.id} style={styles.invoiceItemRow}>
+            {items.map((item) => {
+              // Type-ahead: while a row is focused and has text, show the saved
+              // products whose name contains it, tap to fill name + price.
+              const query = item.description.trim().toLowerCase();
+              const suggestions =
+                focusedItemId === item.id && query.length >= 1
+                  ? catalogItems
+                      .filter((c) => c.name.toLowerCase().includes(query) && c.name.toLowerCase() !== query)
+                      .slice(0, 6)
+                  : [];
+              return (
+              <View key={item.id}>
+              <View style={styles.invoiceItemRow}>
                 <TextInput
                   onChangeText={(text) => updateItemDescription(item.id, text)}
+                  onFocus={() => setFocusedItemId(item.id)}
+                  onBlur={() => setTimeout(() => setFocusedItemId((cur) => (cur === item.id ? null : cur)), 150)}
                   placeholder="Item description"
                   placeholderTextColor={theme.outline}
                   style={[styles.input, { flex: 2 }]}
@@ -3430,7 +3872,37 @@ function InvoiceScreen({
                   </Pressable>
                 ) : null}
               </View>
-            ))}
+              {suggestions.length > 0 ? (
+                <View style={styles.catalogSuggestions}>
+                  {suggestions.map((c) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={c.id}
+                      onPress={() => {
+                        // Fill THIS row (it already has the partial text), not the
+                        // first empty one.
+                        setItems((current) =>
+                          current.map((it) =>
+                            it.id === item.id
+                              ? { ...it, description: c.name, unitCost: c.unitPrice ? String(c.unitPrice) : it.unitCost }
+                              : it
+                          )
+                        );
+                        setFocusedItemId(null);
+                      }}
+                      style={styles.catalogSuggestionRow}
+                    >
+                      <Text style={styles.catalogSuggestionName}>{c.name}</Text>
+                      {c.unitPrice ? (
+                        <Text style={styles.catalogSuggestionPrice}>NGN {c.unitPrice.toLocaleString()}</Text>
+                      ) : null}
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              </View>
+              );
+            })}
             <Pressable onPress={() => setItems((c) => [...c, newInvoiceItem()])}>
               <Text style={styles.invoiceAddItem}>+ Add item</Text>
             </Pressable>
@@ -3749,53 +4221,35 @@ function TradeCreditScreen({
 
   return (
     <View>
-      {agreementExecuted ? (
-        <View style={styles.tradeSuccessMobileCard}>
-          <View style={styles.tradeSuccessMobileMark}>
-            <Text style={styles.tradeSuccessMobileMarkText}>✓</Text>
-          </View>
-          <Text style={styles.tradeCreateKicker}>Agreement recorded</Text>
-          <Text style={styles.tradeCreateTitle}>Trade agreement generated</Text>
-          <Text style={styles.tradeCreateBody}>
-            The agreement has been recorded. Share the notice with the buyer so they can review and accept it.
-          </Text>
-          <View style={styles.tradeSuccessMobileGrid}>
-            <View>
-              <Text style={styles.tradeSuccessMobileLabel}>Status</Text>
-              <Text style={styles.tradeSuccessMobileValue}>Proposed</Text>
-            </View>
-            <View>
-              <Text style={styles.tradeSuccessMobileLabel}>Ledger reference</Text>
-              <Text style={styles.tradeSuccessMobileValue}>Pending sync</Text>
-            </View>
-          </View>
-          {createdInviteUrl ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Linking.openURL(createdInviteUrl)}
-              style={styles.tradeSuccessMobileButton}
-            >
-              <Text style={styles.tradeSuccessMobileButtonText}>Send WhatsApp notice</Text>
-            </Pressable>
-          ) : null}
-          {createdAgreementPdfUrl ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Linking.openURL(createdAgreementPdfUrl)}
-              style={styles.tradeSuccessMobileButton}
-            >
-              <Text style={styles.tradeSuccessMobileButtonText}>Open agreement PDF</Text>
-            </Pressable>
-          ) : null}
+      <SuccessModal
+        visible={agreementExecuted}
+        onClose={() => setAgreementExecuted(false)}
+        kicker="Agreement recorded"
+        title="Trade agreement generated"
+        body="The agreement has been recorded. Share the notice with the buyer so they can review and accept it."
+      >
+        {createdInviteUrl ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => setAgreementExecuted(false)}
-            style={styles.tradeSuccessMobileButton}
+            onPress={() => Linking.openURL(createdInviteUrl)}
+            style={styles.successButton}
           >
-            <Text style={styles.tradeSuccessMobileButtonText}>Return to trade credit</Text>
+            <Text style={styles.successButtonText}>Send WhatsApp notice</Text>
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+        {createdAgreementPdfUrl ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => Linking.openURL(createdAgreementPdfUrl)}
+            style={styles.successButton}
+          >
+            <Text style={styles.successButtonText}>Open agreement PDF</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" onPress={() => setAgreementExecuted(false)} style={styles.successButtonGhost}>
+          <Text style={styles.successButtonGhostText}>Done</Text>
+        </Pressable>
+      </SuccessModal>
 
       {/* Quick stats: receivable vs payable, per audit recommendation */}
       <View style={[styles.lendingSummaryRow, { marginBottom: 14 }]}>
@@ -4302,6 +4756,12 @@ function WalletScreen({
       ) : (
         transactions.map((tx) => {
           const label = describeTransaction(tx);
+          const isAgreementPay =
+            label.includes("Rent") ||
+            label.includes("Installment") ||
+            label.includes("Salary") ||
+            label.includes("Service") ||
+            label.includes("Agreement");
           const tone: CatTone = label.startsWith("Deposit")
             ? "deposit"
             : label.startsWith("Withdrawal")
@@ -4310,7 +4770,9 @@ function WalletScreen({
             ? "payout"
             : label.includes("Recovery")
             ? "recovery"
-            : label.includes("P2P") || label.includes("Lending")
+            : isAgreementPay
+            ? "trade"
+            : label.includes("P2P") || label.includes("Lending") || label.includes("Loan")
             ? "lending"
             : label.includes("Trade")
             ? "trade"
@@ -4324,7 +4786,17 @@ function WalletScreen({
             ? "★"
             : label.includes("Recovery")
             ? "↻"
-            : label.includes("P2P") || label.includes("Lending")
+            : label.includes("Rent")
+            ? "⌂"
+            : label.includes("Installment")
+            ? "▤"
+            : label.includes("Salary")
+            ? "₦"
+            : label.includes("Service")
+            ? "◫"
+            : label.includes("Agreement")
+            ? "↔"
+            : label.includes("P2P") || label.includes("Lending") || label.includes("Loan")
             ? "↔"
             : label.includes("Trade")
             ? "▤"
@@ -4355,18 +4827,18 @@ function WalletScreen({
 const TRUST_EXPLAINER_SECTIONS: { id: string; title: string; body: string }[] = [
   {
     id: "what",
-    title: "What is the Assist Trust Score?",
-    body: "Your ATS is a 0–1000 score that reflects how reliably you participate in financial commitments on ASSIST — repaying loans on time, contributing to groups, completing identity checks, and earning the trust of people you transact with. It is a portable reputation you build yourself.",
+    title: "What is your Trust Profile?",
+    body: "Your Trust Profile carries your Financial Trust — a 0–1000 score reflecting how reliably you take part in financial commitments on Assist: paying on time, contributing to groups, completing identity checks, and completing the deals you provide to others. It is a portable reputation you build yourself and can confidently share.",
   },
   {
     id: "how",
     title: "How is it calculated?",
-    body: "The score combines identity verification, repayment reliability, community trust, account tenure, activity depth, and linked financial signals. A confidence rating shows how much real activity we have observed.",
+    body: "Everyone starts at 300 and earns up to 700 more across five parts: identity verification, payment & deal history, community participation, platform activity, and bank connection. Every transaction scores both sides — you earn for paying on time AND for completing the deals you provide. A confidence rating shows how much real activity we have observed.",
   },
   {
     id: "increase",
     title: "How do I increase my score?",
-    body: "Complete the next verification level. Pay contributions on time, every cycle. Repay personal lending agreements early or on time. Stay in your groups and cooperatives long term. Accept verification or vouching requests from people who know you.",
+    body: "Complete the next verification level. Pay contributions and agreements on time, every time. Complete the deals you provide — as a lender, landlord, service provider, or supplier — and see them settled. Stay in your groups long term. Accept vouching requests from people who know you.",
   },
   {
     id: "deduct",
@@ -4379,7 +4851,7 @@ function TrustExplainerAccordion() {
   const [openId, setOpenId] = useState<string | null>("what");
   return (
     <View style={styles.trustExplainer}>
-      <Text style={styles.trustExplainerHeading}>Understanding your Trust Score</Text>
+      <Text style={styles.trustExplainerHeading}>Understanding your Trust Profile</Text>
       {TRUST_EXPLAINER_SECTIONS.map((section) => {
         const isOpen = openId === section.id;
         return (
@@ -4433,7 +4905,7 @@ function DashboardSummaryCard({
         </View>
         <Pressable accessibilityRole="button" onPress={() => onNavigate("trust")} style={styles.dashScoreBadge}>
           <Text style={styles.dashScoreValue}>{assistScore?.score.score ?? "--"}</Text>
-          <Text style={styles.dashScoreLabel}>Trust score</Text>
+          <Text style={styles.dashScoreLabel}>Trust Profile</Text>
         </Pressable>
       </View>
 
@@ -4593,12 +5065,12 @@ function BusinessDashboardCard({
           bigger supplier credit and loans.
         </Text>
         <View style={styles.growthLevelCard}>
-          <Text style={styles.cardKicker}>Trust score</Text>
+          <Text style={styles.cardKicker}>Trust Profile</Text>
           <Text style={styles.businessChip}>Level {tier}</Text>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${Math.max(8, Math.min(100, (score / 1000) * 100))}%` }]} />
           </View>
-          <Text style={styles.emptyText}>{score} Trust Score points</Text>
+          <Text style={styles.emptyText}>{score} Financial Trust points</Text>
         </View>
       </View>
     </View>
@@ -4851,6 +5323,12 @@ function OnboardingCard({
           <Text style={styles.cardKicker}>Recent transactions</Text>
           {walletTransactions.transactions.slice(0, 5).map((transaction) => {
             const label = describeTransaction(transaction);
+            const isAgreementPay =
+              label.includes("Rent") ||
+              label.includes("Installment") ||
+              label.includes("Salary") ||
+              label.includes("Service") ||
+              label.includes("Agreement");
             const tone: CatTone = label.startsWith("Deposit")
               ? "deposit"
               : label.startsWith("Withdrawal")
@@ -4859,7 +5337,9 @@ function OnboardingCard({
               ? "payout"
               : label.includes("Recovery")
               ? "recovery"
-              : label.includes("P2P") || label.includes("Lending")
+              : isAgreementPay
+              ? "trade"
+              : label.includes("P2P") || label.includes("Lending") || label.includes("Loan")
               ? "lending"
               : label.includes("Trade")
               ? "trade"
@@ -4873,7 +5353,17 @@ function OnboardingCard({
               ? "★"
               : label.includes("Recovery")
               ? "↻"
-              : label.includes("P2P") || label.includes("Lending")
+              : label.includes("Rent")
+              ? "⌂"
+              : label.includes("Installment")
+              ? "▤"
+              : label.includes("Salary")
+              ? "₦"
+              : label.includes("Service")
+              ? "◫"
+              : label.includes("Agreement")
+              ? "↔"
+              : label.includes("P2P") || label.includes("Lending") || label.includes("Loan")
               ? "↔"
               : label.includes("Trade")
               ? "▤"
@@ -4944,6 +5434,7 @@ function GroupsCard({
   onConsent,
   onInviteMember,
   onJoin,
+  onNavigateTab,
   onPay,
   onProposeMemberExit,
   onProposePayoutOrder,
@@ -4973,6 +5464,7 @@ function GroupsCard({
   onConsent: () => void;
   onInviteMember: (email: string, message: string) => void;
   onJoin: () => void;
+  onNavigateTab?: (tab: MobileTab) => void;
   onPay: (cycleId: string) => void;
   onProposeMemberExit: (targetUserId: string, reason: string) => void;
   onProposePayoutOrder: (proposedOrder: string[]) => void;
@@ -5017,47 +5509,35 @@ function GroupsCard({
 
       {filteredGroups.length ? (
         <View style={styles.groupList}>
-          {filteredGroups.map((group) => (
-            <Pressable
-              accessibilityRole="button"
-              key={group.id}
-              onPress={() => {
-                onSelect(group);
-                setDetailOpen(true);
-              }}
-              style={[
-                styles.groupMarketCard,
-                selectedGroup?.id === group.id && styles.groupButtonActive
-              ]}
-            >
-              <View style={[styles.groupMarketAccent, group.trustTier === "PREMIUM_TRUST" ? styles.groupMarketAccentGold : group.trustTier === "ENHANCED" ? styles.groupMarketAccentGreen : null]} />
-              <View style={styles.groupMarketHeader}>
-                <View style={styles.groupText}>
-                  <Text style={styles.groupPoolLabel}>{groupTrustPoolLabel(group.trustTier)}</Text>
-                  <Text style={styles.groupName}>{group.name}</Text>
+          {filteredGroups.map((group) => {
+            const statusColor = groupStatusTone(group.status);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={group.id}
+                onPress={() => {
+                  onSelect(group);
+                  setDetailOpen(true);
+                }}
+                style={styles.transactionRow}
+              >
+                <View style={[styles.catBadge, { backgroundColor: statusColor, width: 40, height: 40 }]}>
+                  <Text style={{ color: "white", fontSize: 16, fontWeight: "800" }}>👥</Text>
                 </View>
-                <View style={styles.groupMarketIcon}>
-                  <Text style={styles.groupMarketIconText}>G</Text>
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={styles.walletHistoryTitle}>
+                    {group.name}
+                  </Text>
+                  <Text style={styles.walletHistoryMeta}>
+                    {group.status} · ₦{group.contributionAmount.toLocaleString()}/{group.contributionFrequency.toLowerCase()}
+                  </Text>
                 </View>
-              </View>
-              <View style={styles.groupMarketStat}>
-                <Text style={styles.groupMeta}>Contribution</Text>
-                <Text style={styles.groupAmount}>
-                  NGN {group.contributionAmount.toLocaleString()} / {frequencySuffix(group.contributionFrequency)}
+                <Text style={styles.walletHistoryAmount}>
+                  {group.memberCount}/{group.memberCap == null ? "∞" : group.memberCap}
                 </Text>
-              </View>
-              <View style={styles.groupMarketStat}>
-                <Text style={styles.groupMeta}>Slots Remaining</Text>
-                <Text style={styles.groupAmount}>
-                  {group.memberCap == null ? "Open" : `${Math.max(0, group.memberCap - group.memberCount)} of ${group.memberCap}`}
-                </Text>
-              </View>
-              <View style={styles.groupRequirementBadge}>
-                <Text style={styles.groupRequirementText}>{groupTrustRequirementLabel(group.trustTier)}</Text>
-              </View>
-              <Text style={styles.groupMarketAction}>View Details</Text>
-            </Pressable>
-          ))}
+              </Pressable>
+            );
+          })}
         </View>
       ) : (
         <Text style={styles.emptyText}>You have no groups yet. Groups you create or are invited to will appear here.</Text>
@@ -5087,20 +5567,40 @@ function GroupsCard({
       {selectedGroupDetail ? (
         <View style={styles.groupDetailPanel}>
           <Text style={styles.cardKicker}>Join requirements</Text>
+          <Text style={styles.groupReqHint}>Tap an unmet requirement to complete it.</Text>
           <View style={styles.groupReqChipRow}>
             {(
               [
-                ["Wallet", selectedGroupDetail.requirements.walletRequired],
-                ["Identity", selectedGroupDetail.requirements.identityVerificationRequired],
-                ["Agreed to rules", !selectedGroupDetail.currentUser.hasConsented],
+                ["Wallet", selectedGroupDetail.requirements.walletRequired, "wallet"],
+                ["Identity", selectedGroupDetail.requirements.identityVerificationRequired, "trust"],
+                ["Agreed to rules", !selectedGroupDetail.currentUser.hasConsented, "consent"]
               ] as const
-            ).map(([label, required]) => (
-              <View key={label} style={[styles.groupReqChip, required ? styles.groupReqChipRequired : styles.groupReqChipDone]}>
-                <Text style={[styles.groupReqChipText, { color: required ? theme.onWarningContainer : theme.onSuccessContainer }]}>
-                  {required ? "○" : "✓"} {label}
-                </Text>
-              </View>
-            ))}
+            ).map(([label, required, action]) => {
+              // An unmet requirement is a shortcut to complete it; a met one is
+              // just a status chip.
+              const onPress = !required
+                ? undefined
+                : action === "consent"
+                  ? onConsent
+                  : () => {
+                      setDetailOpen(false);
+                      onNavigateTab?.(action);
+                    };
+              return (
+                <Pressable
+                  accessibilityRole={onPress ? "button" : undefined}
+                  disabled={!onPress}
+                  key={label}
+                  onPress={onPress}
+                  style={[styles.groupReqChip, required ? styles.groupReqChipRequired : styles.groupReqChipDone]}
+                >
+                  <Text style={[styles.groupReqChipText, { color: required ? theme.onWarningContainer : theme.onSuccessContainer }]}>
+                    {required ? "○" : "✓"} {label}
+                    {required ? "  ›" : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
             {selectedGroupDetail.group.adminFeeEnabled ? (
               <View style={[styles.groupReqChip, styles.groupReqChipRequired]}>
                 <Text style={[styles.groupReqChipText, { color: theme.onWarningContainer }]}>
@@ -5114,8 +5614,8 @@ function GroupsCard({
               </View>
             ) : null}
             {pendingRequest ? (
-              <View style={[styles.groupReqChip, styles.groupReqChipRequired]}>
-                <Text style={[styles.groupReqChipText, { color: theme.onWarningContainer }]}>
+              <View style={[styles.groupReqChip, styles.groupReqChipNeutral]}>
+                <Text style={[styles.groupReqChipText, { color: theme.onSurfaceVariant }]}>
                   Request pending · {new Date(pendingRequest.createdAt).toLocaleDateString()}
                 </Text>
               </View>
@@ -5136,8 +5636,8 @@ function GroupsCard({
                 {selectedGroupDetail.cycleSummary.nextAction === "GROUP_COMPLETED"
                   ? "Completed"
                   : selectedGroupDetail.cycleSummary.activeCycleNumber
-                    ? `Cycle ${selectedGroupDetail.cycleSummary.activeCycleNumber} · ${selectedGroupDetail.cycleSummary.activeCycleState}`
-                    : selectedGroupDetail.cycleSummary.nextAction}
+                    ? `Cycle ${selectedGroupDetail.cycleSummary.activeCycleNumber} · ${humanizeEnum(selectedGroupDetail.cycleSummary.activeCycleState)}`
+                    : humanizeEnum(selectedGroupDetail.cycleSummary.nextAction)}
               </Text>
             </View>
             <View style={styles.groupDetailMetaCell}>
@@ -5294,6 +5794,8 @@ function GroupWorkspace({
   onStartGroup: () => void;
   proposals: PublicGovernanceProposal[];
 }) {
+  type WsTab = "cycle" | "members" | "votes" | "admin";
+  const [wsTab, setWsTab] = useState<WsTab>("cycle");
   const [voteProposalId, setVoteProposalId] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -5327,9 +5829,31 @@ function GroupWorkspace({
     ["COLLECTING", "GRACE", "NEEDS_ATTENTION"].includes(currentCycle?.state ?? "");
   const canStart = group.status === "OPEN" && groupDetail.members.length >= 2 && isAdmin;
 
+  const wsTabs: { id: WsTab; label: string; badge?: number }[] = [
+    { id: "cycle", label: "Cycle" },
+    { id: "members", label: "Members", badge: groupDetail.members.length },
+    { id: "votes", label: "Votes", badge: activeProposals.length || undefined },
+    ...(isAdmin ? [{ id: "admin" as WsTab, label: "Admin" }] : [])
+  ];
+
   return (
     <View style={styles.workspaceWrap}>
+      {/* Tabs — one concern at a time instead of a single long scroll. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.wsTabBar} contentContainerStyle={styles.wsTabBarContent}>
+        {wsTabs.map((t) => (
+          <Pressable key={t.id} onPress={() => setWsTab(t.id)} style={[styles.wsTab, wsTab === t.id && styles.wsTabActive]}>
+            <Text style={[styles.wsTabText, wsTab === t.id && styles.wsTabTextActive]}>{t.label}</Text>
+            {t.badge != null ? (
+              <View style={[styles.wsTabBadge, wsTab === t.id && styles.wsTabBadgeActive]}>
+                <Text style={[styles.wsTabBadgeText, wsTab === t.id && styles.wsTabBadgeTextActive]}>{t.badge}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ))}
+      </ScrollView>
+
       {/* MEMBERS */}
+      {wsTab === "members" ? (
       <View style={styles.workspaceSection}>
         <View style={styles.workspaceSectionHead}>
           <Text style={styles.workspaceSectionTitle}>Members</Text>
@@ -5355,8 +5879,10 @@ function GroupWorkspace({
           </View>
         ))}
       </View>
+      ) : null}
 
       {/* CURRENT CYCLE */}
+      {wsTab === "cycle" ? (
       <View style={styles.workspaceSection}>
         <View style={styles.workspaceSectionHead}>
           <Text style={styles.workspaceSectionTitle}>Current cycle</Text>
@@ -5416,8 +5942,10 @@ function GroupWorkspace({
           </Text>
         )}
       </View>
+      ) : null}
 
       {/* COMPLETED CYCLES */}
+      {wsTab === "cycle" ? (
       <View style={styles.workspaceSection}>
         <View style={styles.workspaceSectionHead}>
           <Text style={styles.workspaceSectionTitle}>Completed cycles</Text>
@@ -5443,8 +5971,10 @@ function GroupWorkspace({
           <Text style={styles.emptyText}>No completed cycles yet.</Text>
         )}
       </View>
+      ) : null}
 
       {/* VOTING */}
+      {wsTab === "votes" ? (
       <View style={styles.workspaceSection}>
         <View style={styles.workspaceSectionHead}>
           <Text style={styles.workspaceSectionTitle}>Voting</Text>
@@ -5503,9 +6033,10 @@ function GroupWorkspace({
           </>
         ) : null}
       </View>
+      ) : null}
 
       {/* ADMIN */}
-      {isAdmin ? (
+      {isAdmin && wsTab === "admin" ? (
         <View style={[styles.workspaceSection, styles.workspaceAdminSection]}>
           <View style={styles.workspaceSectionHead}>
             <Text style={styles.workspaceSectionTitle}>Admin controls</Text>
@@ -5825,69 +6356,182 @@ function GroupWorkspace({
 }
 
 function P2PLoansCard({
+  agreementType,
   agreements,
   borrowerEmail,
   borrowerName,
   borrowerPhone,
   borrowerWhatsappOptIn,
+  borrowerLookup,
+  isLookingUpBorrower,
+  onLookupBorrower,
   currentUserId,
+  depositAmount,
   disabled,
   dueAt,
+  interestEnabled,
   interestAmount,
   isSubmitting,
   onCancel,
+  onConfirmRepayment,
   onEvaluate,
+  onLoadDetail,
+  onPickType,
   onPropose,
   onRepay,
   onRespond,
+  payMethod,
+  payReference,
+  periodCount,
   principalAmount,
   purpose,
   repaymentAmount,
+  scheduleFrequency,
+  setAgreementType,
   setBorrowerEmail,
   setBorrowerName,
   setBorrowerPhone,
   setBorrowerWhatsappOptIn,
+  setDepositAmount,
   setDueAt,
+  setInterestEnabled,
   setInterestAmount,
+  setPayMethod,
+  setPayReference,
+  setPeriodCount,
   setPrincipalAmount,
   setPurpose,
-  setRepaymentAmount
+  setRepaymentAmount,
+  setScheduleFrequency,
+  setStartAt,
+  setSubjectReference,
+  startAt,
+  subjectReference
 }: {
+  agreementType: P2PAgreementType | null;
   agreements: P2PAgreementsMineListResponse["agreements"];
   borrowerEmail: string;
   borrowerName: string;
   borrowerPhone: string;
   borrowerWhatsappOptIn: boolean;
+  borrowerLookup: any;
+  isLookingUpBorrower: boolean;
+  onLookupBorrower: () => void;
   currentUserId: string;
+  depositAmount: string;
   disabled: boolean;
   dueAt: string;
+  interestEnabled: boolean;
   interestAmount: string;
   isSubmitting: boolean;
   onCancel: (agreementId: string) => void;
+  onConfirmRepayment: (repaymentId: string, kind: "confirm" | "dispute") => void;
   onEvaluate: (agreementId: string) => void;
+  onLoadDetail: (agreementId: string) => Promise<P2PAgreementDetailResponse | undefined>;
+  onPickType: (type: P2PAgreementType) => void;
   onPropose: () => Promise<PublicP2PAgreement | undefined>;
-  onRepay: (agreementId: string) => void;
+  onRepay: (agreementId: string) => Promise<MakeP2PPaymentResult | undefined>;
   onRespond: (agreementId: string, status: "ACCEPTED" | "DECLINED") => void;
+  payMethod: P2PPaymentMethod;
+  payReference: string;
+  periodCount: string;
   principalAmount: string;
   purpose: string;
   repaymentAmount: string;
+  scheduleFrequency: P2PScheduleFrequency;
+  setAgreementType: (value: P2PAgreementType | null) => void;
   setBorrowerEmail: (value: string) => void;
   setBorrowerName: (value: string) => void;
   setBorrowerPhone: (value: string) => void;
   setBorrowerWhatsappOptIn: (value: boolean) => void;
+  setDepositAmount: (value: string) => void;
   setDueAt: (value: string) => void;
+  setInterestEnabled: (value: boolean) => void;
   setInterestAmount: (value: string) => void;
+  setPayMethod: (value: P2PPaymentMethod) => void;
+  setPayReference: (value: string) => void;
+  setPeriodCount: (value: string) => void;
   setPrincipalAmount: (value: string) => void;
   setPurpose: (value: string) => void;
   setRepaymentAmount: (value: string) => void;
+  setScheduleFrequency: (value: P2PScheduleFrequency) => void;
+  setStartAt: (value: string) => void;
+  setSubjectReference: (value: string) => void;
+  startAt: string;
+  subjectReference: string;
 }) {
   type LendingFilter = "all" | "active";
   const [filter, setFilter] = useState<LendingFilter>("all");
   const [proposeOpen, setProposeOpen] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [createdAgreement, setCreatedAgreement] = useState<PublicP2PAgreement | null>(null);
   const [agreementExecuted, setAgreementExecuted] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  // The list payload has no schedule or payments, so the sheet fetches them on open.
+  const [detailSchedule, setDetailSchedule] = useState<P2PSchedulePeriod[]>([]);
+  const [detailRepayments, setDetailRepayments] = useState<P2PRepaymentSummary[]>([]);
+  // Receipt shown after a payment, with a WhatsApp share for the payee.
+  const [paymentReceipt, setPaymentReceipt] = useState<{ repayment: P2PRepaymentSummary; agreement: PublicP2PAgreement; shareToken: string | null } | null>(null);
   const detailAgreement = detailId ? agreements.find((a) => a.id === detailId) ?? null : null;
+
+  const spec = agreementType ? uiSpecFor(agreementType) : null;
+  const isScheduled = scheduleFrequency !== "ONE_OFF";
+  const periodCountValue = Math.max(1, Number(periodCount) || 1);
+  const amountValue = Number(principalAmount) || 0;
+  const totalValue = isScheduled
+    ? amountValue * periodCountValue
+    : amountValue + (spec?.supportsInterest ? Number(interestAmount) || 0 : 0);
+
+  function openDetail(agreementId: string) {
+    setDetailId(agreementId);
+    setDetailSchedule([]);
+    setDetailRepayments([]);
+    void onLoadDetail(agreementId).then((detail) => {
+      if (detail) {
+        setDetailSchedule(detail.schedule);
+        setDetailRepayments(detail.repayments);
+      }
+    });
+  }
+
+  function closeDetail() {
+    setDetailId(null);
+    setDetailSchedule([]);
+    setDetailRepayments([]);
+  }
+
+  // Wraps the parent repay handler so a successful payment shows a shareable
+  // receipt, mirroring the web flow.
+  async function onSubmitPayment(agreementId: string) {
+    const result = await onRepay(agreementId);
+    if (result?.repayment) {
+      setPaymentReceipt({
+        repayment: result.repayment,
+        agreement: result.agreement ?? detailAgreement!,
+        shareToken: result.shareToken ?? null
+      });
+      closeDetail();
+    }
+  }
+
+  // After the payee confirms/disputes, refresh the sheet so the settled payment
+  // drops out of the "awaiting confirmation" list without a reopen.
+  async function onResolveRepayment(repaymentId: string, kind: "confirm" | "dispute") {
+    await onConfirmRepayment(repaymentId, kind);
+    if (detailId) {
+      const detail = await onLoadDetail(detailId);
+      if (detail) {
+        setDetailSchedule(detail.schedule);
+        setDetailRepayments(detail.repayments);
+      }
+    }
+  }
+
+  function openPropose() {
+    setAgreementType(null);
+    setShowMoreDetails(false);
+    setProposeOpen(true);
+  }
 
   // Wraps the parent propose handler so a successful create shows the same
   // success flow (PDF + WhatsApp) as trade credit.
@@ -5900,26 +6544,32 @@ function P2PLoansCard({
     }
   }
 
+  const createdSpec = createdAgreement ? uiSpecFor(createdAgreement.agreementType) : null;
   const createdWaNumber = createdAgreement?.borrowerPhone ? invoiceWhatsAppNumber(createdAgreement.borrowerPhone) : "";
   const createdInviteUrl =
-    createdAgreement && createdWaNumber.length >= 11
+    createdAgreement && createdSpec && createdWaNumber.length >= 11
       ? `https://wa.me/${createdWaNumber}?text=${encodeURIComponent(
-          `A personal lending agreement has been prepared for NGN ${createdAgreement.principalAmount.toLocaleString()}${
-            createdAgreement.interestAmount ? ` plus NGN ${createdAgreement.interestAmount.toLocaleString()} interest` : ""
-          }, repayable by ${new Date(createdAgreement.dueAt).toLocaleDateString()}.\n\nOpen the PDF: ${webAppUrl(`/agreements/${createdAgreement.id}/pdf`)}\nReview and accept here: ${webAppUrl(`/agreements/${createdAgreement.id}`)}`
+          `A ${createdSpec.documentTitle.toLowerCase()} has been prepared for you totalling NGN ${createdAgreement.totalRepayable.toLocaleString()}${
+            createdAgreement.scheduleFrequency === "ONE_OFF"
+              ? `, due by ${new Date(createdAgreement.dueAt).toLocaleDateString()}`
+              : `, across ${createdAgreement.periodCount} ${PERIOD_NOUNS[createdAgreement.scheduleFrequency]}${
+                  createdAgreement.periodCount === 1 ? "" : "s"
+                }`
+          }.\n\nOpen the PDF: ${webAppUrl(`/agreements/${createdAgreement.id}/pdf`)}\nReview and accept here: ${webAppUrl(`/agreements/${createdAgreement.id}`)}`
         )}`
       : "";
 
   const stats = agreements.reduce(
     (acc, a) => {
-      const isLender = a.lenderId === currentUserId;
-      if (isLender) acc.lent += a.principalAmount;
-      else acc.borrowed += a.principalAmount;
+      // lenderId is the party owed across every type — landlord, seller, employer.
+      const isObligee = a.lenderId === currentUserId;
+      if (isObligee) acc.owedToMe += a.outstanding;
+      else acc.iOwe += a.outstanding;
       acc.outstanding += a.outstanding;
       if (a.status === "ACTIVE" || a.status === "PROPOSED") acc.active += 1;
       return acc;
     },
-    { lent: 0, borrowed: 0, outstanding: 0, active: 0 }
+    { owedToMe: 0, iOwe: 0, outstanding: 0, active: 0 }
   );
 
   const filtered = agreements.filter((a) => {
@@ -5935,55 +6585,56 @@ function P2PLoansCard({
     return { color: theme.onSurfaceVariant, label: status };
   }
 
+  function schedulePalette(status: P2PSchedulePeriod["status"]): { color: string; label: string } {
+    if (status === "PAID") return { color: theme.success, label: "ON TIME" };
+    if (status === "LATE") return { color: theme.warning, label: "LATE" };
+    if (status === "MISSED") return { color: theme.danger, label: "MISSED" };
+    return { color: theme.onSurfaceVariant, label: "DUE" };
+  }
+
   return (
     <View>
-      {agreementExecuted && createdAgreement ? (
-        <View style={styles.tradeSuccessMobileCard}>
-          <View style={styles.tradeSuccessMobileMark}>
-            <Text style={styles.tradeSuccessMobileMarkText}>✓</Text>
-          </View>
-          <Text style={styles.tradeCreateKicker}>Agreement recorded</Text>
-          <Text style={styles.tradeCreateTitle}>Your lending agreement is ready</Text>
-          <Text style={styles.tradeCreateBody}>
-            The agreement has been recorded. Share the notice with the borrower so they can review and accept it.
-          </Text>
-          {createdInviteUrl ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Linking.openURL(createdInviteUrl)}
-              style={styles.tradeSuccessMobileButton}
-            >
-              <Text style={styles.tradeSuccessMobileButtonText}>Send WhatsApp notice</Text>
-            </Pressable>
-          ) : null}
+      <SuccessModal
+        visible={agreementExecuted && Boolean(createdAgreement)}
+        onClose={() => setAgreementExecuted(false)}
+        kicker="Agreement recorded"
+        title={`Your ${createdSpec ? createdSpec.documentTitle.toLowerCase() : "agreement"} is ready`}
+        body={`The agreement has been recorded. Share the notice with the ${
+          createdSpec ? createdSpec.obligorLabel.toLowerCase() : "other party"
+        } so they can review and accept it.`}
+      >
+        {createdInviteUrl ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => Linking.openURL(createdInviteUrl)}
+            style={styles.successButton}
+          >
+            <Text style={styles.successButtonText}>Send WhatsApp notice</Text>
+          </Pressable>
+        ) : null}
+        {createdAgreement ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => Linking.openURL(webAppUrl(`/agreements/${createdAgreement.id}/pdf`))}
-            style={styles.tradeSuccessMobileButton}
+            style={styles.successButton}
           >
-            <Text style={styles.tradeSuccessMobileButtonText}>Open agreement PDF</Text>
+            <Text style={styles.successButtonText}>Open agreement PDF</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setAgreementExecuted(false)}
-            style={styles.tradeSuccessMobileButton}
-          >
-            <Text style={styles.tradeSuccessMobileButtonText}>Return to lending</Text>
-          </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+        <Pressable accessibilityRole="button" onPress={() => setAgreementExecuted(false)} style={styles.successButtonGhost}>
+          <Text style={styles.successButtonGhostText}>Done</Text>
+        </Pressable>
+      </SuccessModal>
 
       {/* Quick stats: two compact badges instead of a summary-card stack */}
       <View style={[styles.lendingSummaryRow, { marginBottom: 14 }]}>
         <View style={styles.lendingSummaryCard}>
-          <Text style={styles.lendingSummaryEyebrow}>OUTSTANDING</Text>
-          <Text style={styles.lendingSummaryValue}>₦{stats.outstanding.toLocaleString()}</Text>
+          <Text style={styles.lendingSummaryEyebrow}>OWED TO YOU</Text>
+          <Text style={styles.lendingSummaryValue}>₦{stats.owedToMe.toLocaleString()}</Text>
         </View>
         <View style={styles.lendingSummaryCard}>
-          <Text style={styles.lendingSummaryEyebrow}>ACTIVE</Text>
-          <Text style={styles.lendingSummaryValue}>
-            {stats.active} agreement{stats.active === 1 ? "" : "s"}
-          </Text>
+          <Text style={styles.lendingSummaryEyebrow}>YOU OWE</Text>
+          <Text style={styles.lendingSummaryValue}>₦{stats.iOwe.toLocaleString()}</Text>
         </View>
       </View>
 
@@ -6013,17 +6664,13 @@ function P2PLoansCard({
             );
           })}
         </ScrollView>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setProposeOpen(true)}
-          style={styles.tradeCreditCreateButton}
-        >
+        <Pressable accessibilityRole="button" onPress={openPropose} style={styles.tradeCreditCreateButton}>
           <Text style={styles.tradeCreditCreateButtonIcon}>+</Text>
-          <Text style={styles.tradeCreditCreateButtonText}>Lending agreement</Text>
+          <Text style={styles.tradeCreditCreateButtonText}>New agreement</Text>
         </Pressable>
       </View>
 
-      {/* Agreements list */}
+      {/* Agreements list - compact cards, expand on click */}
       {filtered.length === 0 ? (
         <View style={styles.lendingEmpty}>
           <View style={styles.lendingEmptyIcon}>
@@ -6034,93 +6681,66 @@ function P2PLoansCard({
           </Text>
           <Text style={styles.lendingEmptyBody}>
             {agreements.length === 0
-              ? "Use the button above to propose your first lending agreement."
+              ? "Record a tenancy, a loan, contract work, or an installment sale — every payment builds a verified track record."
               : "Try another filter above."}
           </Text>
         </View>
       ) : (
         filtered.map((agreement) => {
-          const isLender = agreement.lenderId === currentUserId;
+          const isObligee = agreement.lenderId === currentUserId;
+          const cardSpec = uiSpecFor(agreement.agreementType);
           const palette = statusPalette(agreement.status);
           const dueDate = new Date(agreement.dueAt);
           const isOverdue = (agreement.status === "ACTIVE" || agreement.status === "PROPOSED") && dueDate < new Date();
-          const total = agreement.principalAmount + (agreement.interestAmount ?? 0);
-          const paidPct =
-            total > 0 ? Math.max(0, Math.min(100, Math.round(((total - agreement.outstanding) / total) * 100))) : 0;
+          const total = agreement.totalRepayable;
+          const outstanding = agreement.outstanding;
           return (
             <Pressable
               accessibilityRole="button"
               key={agreement.id}
-              onPress={() => setDetailId(agreement.id)}
-              style={styles.lendingCard}
+              onPress={() => openDetail(agreement.id)}
+              style={styles.transactionRow}
             >
-              <View style={[styles.lendingCardStripe, { backgroundColor: palette.color }]} />
-              <View style={styles.lendingCardBody}>
-                <View style={styles.lendingCardHead}>
-                  <View style={[styles.lendingCardRolePill, isLender ? styles.lendingRoleLender : styles.lendingRoleBorrower]}>
-                    <Text
-                      style={[
-                        styles.lendingCardRoleText,
-                        { color: isLender ? theme.primary : theme.onSurfaceVariant },
-                      ]}
-                    >
-                      {isLender ? "LENDING" : "BORROWING"}
-                    </Text>
-                  </View>
-                  <Text style={[styles.lendingCardStatus, { color: isOverdue ? theme.danger : palette.color }]}>
-                    {isOverdue ? "OVERDUE" : palette.label.toUpperCase()}
-                  </Text>
-                </View>
-                <Text style={styles.lendingCardPrincipalLabel}>PRINCIPAL</Text>
-                <Text style={styles.lendingCardPrincipal}>₦{agreement.principalAmount.toLocaleString()}</Text>
-                <View style={styles.lendingCardMeta}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.lendingCardMetaLabel}>OUTSTANDING</Text>
-                    <Text style={styles.lendingCardMetaValue}>₦{agreement.outstanding.toLocaleString()}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.lendingCardMetaLabel}>DUE</Text>
-                    <Text style={styles.lendingCardMetaValue}>{dueDate.toLocaleDateString()}</Text>
-                  </View>
-                </View>
-                <View style={styles.lendingCardProgressRow}>
-                  <Text style={styles.lendingCardProgressLabel}>Repayment</Text>
-                  <Text style={styles.lendingCardProgressLabel}>{paidPct}%</Text>
-                </View>
-                <View style={styles.lendingCardTrack}>
-                  <View style={[styles.lendingCardFill, { width: `${paidPct}%`, backgroundColor: palette.color }]} />
-                </View>
-                <Text style={styles.lendingCardTapHint}>Tap to view details &amp; manage ›</Text>
+              <View style={[styles.catBadge, { backgroundColor: palette.color, width: 40, height: 40 }]}>
+                <Text style={{ color: "white", fontSize: 16, fontWeight: "800" }}>{cardSpec.icon}</Text>
               </View>
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={styles.walletHistoryTitle}>
+                  {cardSpec.label}
+                  {agreement.subjectReference ? ` · ${agreement.subjectReference}` : ""}
+                </Text>
+                <Text style={[styles.walletHistoryMeta, isOverdue && { color: theme.danger }]}>
+                  {isOverdue ? "OVERDUE" : palette.label} · {dueDate.toLocaleDateString()}
+                </Text>
+              </View>
+              <Text style={[styles.walletHistoryAmount, isObligee && styles.walletHistoryAmountCredit]}>
+                {isObligee ? "+" : "−"}₦{outstanding.toLocaleString()}
+              </Text>
             </Pressable>
           );
         })
       )}
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setDetailId(null)}
-        transparent
-        visible={Boolean(detailAgreement)}
-      >
+      <Modal animationType="slide" onRequestClose={closeDetail} transparent visible={Boolean(detailAgreement)}>
         <View style={styles.groupModalBackdrop}>
           <View style={styles.groupModalCard}>
             {detailAgreement
               ? (() => {
-                  const isLender = detailAgreement.lenderId === currentUserId;
+                  const isObligee = detailAgreement.lenderId === currentUserId;
+                  const detailSpec = uiSpecFor(detailAgreement.agreementType);
                   const palette = statusPalette(detailAgreement.status);
                   const dueDate = new Date(detailAgreement.dueAt);
                   const isOverdue =
                     (detailAgreement.status === "ACTIVE" || detailAgreement.status === "PROPOSED") &&
                     dueDate < new Date();
-                  const total = detailAgreement.principalAmount + (detailAgreement.interestAmount ?? 0);
+                  const scheduled = detailAgreement.scheduleFrequency !== "ONE_OFF";
                   return (
                     <>
                       <View style={styles.groupModalHeader}>
                         <Text numberOfLines={1} style={styles.groupModalTitle}>
-                          {isLender ? "Money you lent" : "Money you borrowed"}
+                          {detailSpec.documentTitle}
                         </Text>
-                        <Pressable accessibilityRole="button" onPress={() => setDetailId(null)} style={styles.walletActionClose}>
+                        <Pressable accessibilityRole="button" onPress={closeDetail} style={styles.walletActionClose}>
                           <Text style={styles.walletActionCloseText}>✕</Text>
                         </Pressable>
                       </View>
@@ -6128,38 +6748,116 @@ function P2PLoansCard({
                         <Text style={[styles.lendingCardStatus, { color: isOverdue ? theme.danger : palette.color, marginBottom: 10 }]}>
                           {isOverdue ? "OVERDUE" : palette.label.toUpperCase()}
                         </Text>
+                        <Text style={[styles.agreementRoleLine, { marginBottom: 10 }]}>
+                          You are the {isObligee ? detailSpec.obligeeLabel.toLowerCase() : detailSpec.obligorLabel.toLowerCase()}
+                        </Text>
+                        {detailAgreement.subjectReference && detailSpec.subjectLabel ? (
+                          <View style={{ marginBottom: 10 }}>
+                            <Text style={styles.lendingCardMetaLabel}>{detailSpec.subjectLabel.toUpperCase()}</Text>
+                            <Text style={styles.lendingCardMetaValue}>{detailAgreement.subjectReference}</Text>
+                          </View>
+                        ) : null}
                         <View style={styles.lendingCardMeta}>
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.lendingCardMetaLabel}>MONEY LENT</Text>
+                            <Text style={styles.lendingCardMetaLabel}>
+                              {scheduled ? detailSpec.amountLabel.toUpperCase() : "AMOUNT"}
+                            </Text>
                             <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.principalAmount.toLocaleString()}</Text>
                           </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.lendingCardMetaLabel}>EXTRA CHARGE</Text>
-                            <Text style={styles.lendingCardMetaValue}>₦{(detailAgreement.interestAmount ?? 0).toLocaleString()}</Text>
-                          </View>
+                          {detailSpec.supportsInterest ? (
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.lendingCardMetaLabel}>EXTRA CHARGE</Text>
+                              <Text style={styles.lendingCardMetaValue}>₦{(detailAgreement.interestAmount ?? 0).toLocaleString()}</Text>
+                            </View>
+                          ) : detailAgreement.depositAmount ? (
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.lendingCardMetaLabel}>
+                                {detailAgreement.agreementType === "RENT" ? "SECURITY DEPOSIT" : "DEPOSIT PAID"}
+                              </Text>
+                              <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.depositAmount.toLocaleString()}</Text>
+                            </View>
+                          ) : null}
                         </View>
+                        {detailAgreement.depositAmount ? (
+                          <Text style={styles.depositNote}>
+                            {detailAgreement.agreementType === "RENT"
+                              ? "The security deposit (caution fee) is held by the landlord against damage or unpaid rent, and refunded at the end of the tenancy less any lawful deductions. Assist does not hold or move this money."
+                              : "The deposit is the amount already paid up front toward the total price. Assist does not hold or move this money."}
+                          </Text>
+                        ) : null}
                         <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.lendingCardMetaLabel}>TOTAL TO REPAY</Text>
-                            <Text style={styles.lendingCardMetaValue}>₦{total.toLocaleString()}</Text>
+                            <Text style={styles.lendingCardMetaLabel}>TOTAL</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.totalRepayable.toLocaleString()}</Text>
                           </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>PAID SO FAR</Text>
+                            <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.repaidTotal.toLocaleString()}</Text>
+                          </View>
+                        </View>
+                        {/* Progress toward fully settled — reads at a glance for a partial payer. */}
+                        <View style={styles.paidProgressTrack}>
+                          <View
+                            style={[
+                              styles.paidProgressFill,
+                              {
+                                width: `${
+                                  detailAgreement.totalRepayable > 0
+                                    ? Math.min(100, Math.round((detailAgreement.repaidTotal / detailAgreement.totalRepayable) * 100))
+                                    : 0
+                                }%`
+                              }
+                            ]}
+                          />
+                        </View>
+                        <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.lendingCardMetaLabel}>STILL OWING</Text>
                             <Text style={styles.lendingCardMetaValue}>₦{detailAgreement.outstanding.toLocaleString()}</Text>
                           </View>
-                        </View>
-                        <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.lendingCardMetaLabel}>DUE BY</Text>
+                            <Text style={styles.lendingCardMetaLabel}>{scheduled ? "ENDS" : "DUE BY"}</Text>
                             <Text style={styles.lendingCardMetaValue}>{dueDate.toLocaleDateString()}</Text>
                           </View>
-                          {detailAgreement.purpose ? (
+                        </View>
+                        {detailAgreement.purpose ? (
+                          <View style={[styles.lendingCardMeta, { marginTop: 10 }]}>
                             <View style={{ flex: 1 }}>
-                              <Text style={styles.lendingCardMetaLabel}>WHAT FOR</Text>
+                              <Text style={styles.lendingCardMetaLabel}>NOTES</Text>
                               <Text style={styles.lendingCardMetaValue}>{detailAgreement.purpose}</Text>
                             </View>
-                          ) : null}
-                        </View>
+                          </View>
+                        ) : null}
+
+                        {/* Per-period schedule — the whole point of scheduled
+                            types. "Year 2 paid on the anniversary" is a fact
+                            worth showing, not a balance to average away. */}
+                        {scheduled && detailSchedule.length > 0 ? (
+                          <View style={styles.agreementScheduleBlock}>
+                            <Text style={styles.agreementScheduleHeading}>PAYMENT SCHEDULE</Text>
+                            {detailSchedule.map((period) => {
+                              const periodPalette = schedulePalette(period.status);
+                              return (
+                                <View key={period.id} style={styles.agreementScheduleRow}>
+                                  <View style={[styles.agreementScheduleDot, { backgroundColor: periodPalette.color }]} />
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.agreementScheduleRowTitle}>
+                                      {capitalise(PERIOD_NOUNS[detailAgreement.scheduleFrequency])} {period.sequence} · ₦
+                                      {period.amountDue.toLocaleString()}
+                                    </Text>
+                                    <Text style={styles.agreementScheduleRowMeta}>
+                                      Due {new Date(period.dueAt).toLocaleDateString()}
+                                      {period.paidAt ? ` · paid ${new Date(period.paidAt).toLocaleDateString()}` : ""}
+                                    </Text>
+                                  </View>
+                                  <Text style={[styles.agreementScheduleStatus, { color: periodPalette.color }]}>
+                                    {periodPalette.label}
+                                  </Text>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
 
                         <Pressable
                           accessibilityRole="button"
@@ -6169,72 +6867,212 @@ function P2PLoansCard({
                           <Text style={styles.lendingPdfLinkText}>View full agreement (PDF) ›</Text>
                         </Pressable>
 
-                        {!isLender && detailAgreement.status === "PROPOSED" ? (
-                          <View style={styles.lendingCardActions}>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => {
-                                onRespond(detailAgreement.id, "ACCEPTED");
-                                setDetailId(null);
-                              }}
-                              style={styles.lendingActionPrimary}
-                            >
-                              <Text style={styles.lendingActionPrimaryText}>Accept</Text>
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => {
-                                onRespond(detailAgreement.id, "DECLINED");
-                                setDetailId(null);
-                              }}
-                              style={styles.lendingActionGhost}
-                            >
-                              <Text style={styles.lendingActionGhostText}>Decline</Text>
-                            </Pressable>
-                          </View>
+                        {!isObligee && detailAgreement.status === "PROPOSED" ? (
+                          <>
+                            <Text style={styles.agreementAcceptNote}>
+                              {detailSpec.disbursesOnAcceptance
+                                ? `Accepting disburses ₦${detailAgreement.principalAmount.toLocaleString()} to your wallet.`
+                                : "Accepting records the agreement. No money moves now."}
+                            </Text>
+                            <View style={styles.lendingCardActions}>
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => {
+                                  onRespond(detailAgreement.id, "ACCEPTED");
+                                  closeDetail();
+                                }}
+                                style={styles.lendingActionPrimary}
+                              >
+                                <Text style={styles.lendingActionPrimaryText}>Accept</Text>
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => {
+                                  onRespond(detailAgreement.id, "DECLINED");
+                                  closeDetail();
+                                }}
+                                style={styles.lendingActionGhost}
+                              >
+                                <Text style={styles.lendingActionGhostText}>Decline</Text>
+                              </Pressable>
+                            </View>
+                          </>
                         ) : null}
-                        {isLender && detailAgreement.status === "PROPOSED" ? (
+                        {isObligee && detailAgreement.status === "PROPOSED" ? (
                           <Pressable
                             accessibilityRole="button"
                             onPress={() => {
                               onCancel(detailAgreement.id);
-                              setDetailId(null);
+                              closeDetail();
                             }}
                             style={[styles.lendingActionGhost, { marginTop: 12 }]}
                           >
                             <Text style={styles.lendingActionGhostText}>Cancel this agreement</Text>
                           </Pressable>
                         ) : null}
-                        {!isLender && detailAgreement.status === "ACTIVE" ? (
+                        {!isObligee && detailAgreement.status === "ACTIVE" ? (
                           <View style={{ marginTop: 12, gap: 8 }}>
                             <Field
                               keyboardType="phone-pad"
-                              label="How much are you repaying?"
+                              label="How much are you paying?"
                               onChangeText={setRepaymentAmount}
                               value={repaymentAmount}
                             />
+                            <Text style={styles.agreementSegmentedLabel}>HOW DID YOU PAY?</Text>
+                            {(
+                              [
+                                ["WALLET", "Through Assist wallet"],
+                                ["BANK_TRANSFER", "Bank transfer (outside Assist)"],
+                                ["CASH", "Cash (outside Assist)"]
+                              ] as const
+                            ).map(([value, label]) => {
+                              const active = payMethod === value;
+                              return (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  key={value}
+                                  onPress={() => setPayMethod(value)}
+                                  style={[styles.payMethodOption, active && styles.payMethodOptionActive]}
+                                >
+                                  <View style={[styles.payMethodRadio, active && styles.payMethodRadioOn]} />
+                                  <Text style={styles.payMethodLabel}>{label}</Text>
+                                </Pressable>
+                              );
+                            })}
+                            {payMethod !== "WALLET" ? (
+                              <>
+                                <Field
+                                  label="Payment reference (optional)"
+                                  onChangeText={setPayReference}
+                                  value={payReference}
+                                />
+                                <Text style={styles.agreementFieldHint}>
+                                  Records your payment and creates a receipt. The{" "}
+                                  {uiSpecFor(detailAgreement.agreementType).obligeeLabel.toLowerCase()} confirms it before
+                                  it counts toward your trust record.
+                                </Text>
+                              </>
+                            ) : null}
                             <Pressable
                               accessibilityRole="button"
                               disabled={disabled}
-                              onPress={() => onRepay(detailAgreement.id)}
+                              onPress={() => onSubmitPayment(detailAgreement.id)}
                               style={[styles.lendingActionPrimary, disabled && styles.buttonDisabled]}
                             >
-                              <Text style={styles.lendingActionPrimaryText}>Make repayment</Text>
+                              <Text style={styles.lendingActionPrimaryText}>
+                                {payMethod === "WALLET" ? "Pay now" : "Record payment"}
+                              </Text>
                             </Pressable>
                           </View>
                         ) : null}
+
+                        {/* Payee sees any reported payments awaiting their confirmation. */}
+                        {isObligee
+                          ? detailRepayments
+                              .filter((r) => r.confirmation === "PENDING")
+                              .map((r) => (
+                                <View key={r.id} style={styles.confirmPaymentBlock}>
+                                  <Text style={styles.confirmPaymentTitle}>
+                                    Payment reported · ₦{r.amount.toLocaleString()}
+                                  </Text>
+                                  <Text style={styles.confirmPaymentMeta}>
+                                    {payMethodLabel(r.method)}
+                                    {r.payerReference ? ` · ${r.payerReference}` : ""} · did you receive it?
+                                  </Text>
+                                  <View style={styles.lendingCardActions}>
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      disabled={disabled}
+                                      onPress={() => onResolveRepayment(r.id, "confirm")}
+                                      style={styles.lendingActionPrimary}
+                                    >
+                                      <Text style={styles.lendingActionPrimaryText}>Yes, received</Text>
+                                    </Pressable>
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      disabled={disabled}
+                                      onPress={() => onResolveRepayment(r.id, "dispute")}
+                                      style={styles.lendingActionGhost}
+                                    >
+                                      <Text style={styles.lendingActionGhostText}>No</Text>
+                                    </Pressable>
+                                  </View>
+                                </View>
+                              ))
+                          : null}
                         {isOverdue && detailAgreement.status === "ACTIVE" ? (
                           <Pressable
                             accessibilityRole="button"
                             onPress={() => {
                               onEvaluate(detailAgreement.id);
-                              setDetailId(null);
+                              closeDetail();
                             }}
                             style={[styles.lendingActionGhost, { marginTop: 12 }]}
                           >
                             <Text style={styles.lendingActionGhostText}>Mark as overdue</Text>
                           </Pressable>
                         ) : null}
+                      </ScrollView>
+                    </>
+                  );
+                })()
+              : null}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Receipt shown after a payment, with a WhatsApp share for the payee. */}
+      <Modal animationType="slide" onRequestClose={() => setPaymentReceipt(null)} transparent visible={Boolean(paymentReceipt)}>
+        <View style={styles.groupModalBackdrop}>
+          <View style={styles.groupModalCard}>
+            {paymentReceipt
+              ? (() => {
+                  const rSpec = uiSpecFor(paymentReceipt.agreement.agreementType);
+                  const witnessed = paymentReceipt.repayment.confirmation === "WITNESSED";
+                  return (
+                    <>
+                      <View style={styles.groupModalHeader}>
+                        <Text style={styles.receiptBadge}>✓ Paid via Assist</Text>
+                        <Pressable accessibilityRole="button" onPress={() => setPaymentReceipt(null)} style={styles.walletActionClose}>
+                          <Text style={styles.walletActionCloseText}>✕</Text>
+                        </Pressable>
+                      </View>
+                      <ScrollView contentContainerStyle={styles.groupModalScrollContent} showsVerticalScrollIndicator={false}>
+                        <Text style={styles.receiptNumber}>{paymentReceipt.repayment.receiptNumber}</Text>
+                        <View style={styles.receiptAmountBox}>
+                          <Text style={styles.lendingCardMetaLabel}>AMOUNT PAID</Text>
+                          <Text style={styles.receiptAmountValue}>₦{paymentReceipt.repayment.amount.toLocaleString()}</Text>
+                        </View>
+                        <View style={[styles.lendingCardMeta, { marginTop: 12 }]}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>METHOD</Text>
+                            <Text style={styles.lendingCardMetaValue}>{payMethodLabel(paymentReceipt.repayment.method)}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.lendingCardMetaLabel}>STATUS</Text>
+                            <Text style={styles.lendingCardMetaValue}>{witnessed ? "Settled" : "Awaiting confirmation"}</Text>
+                          </View>
+                        </View>
+                        {!witnessed ? (
+                          <Text style={[styles.agreementFieldHint, { marginTop: 12 }]}>
+                            Send this receipt to the {rSpec.obligeeLabel.toLowerCase()}. When they confirm, it counts
+                            toward your verified payment history.
+                          </Text>
+                        ) : null}
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => Linking.openURL(buildReceiptShareUrl(paymentReceipt))}
+                          style={[styles.lendingActionPrimary, { marginTop: 16 }]}
+                        >
+                          <Text style={styles.lendingActionPrimaryText}>Send receipt on WhatsApp</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setPaymentReceipt(null)}
+                          style={[styles.lendingActionGhost, { marginTop: 10 }]}
+                        >
+                          <Text style={styles.lendingActionGhostText}>Done</Text>
+                        </Pressable>
                       </ScrollView>
                     </>
                   );
@@ -6260,52 +7098,383 @@ function P2PLoansCard({
             <View style={styles.tradeCreateMobileCard}>
               <View style={styles.cardHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.tradeCreateKicker}>New agreement</Text>
-                  <Text style={styles.tradeCreateTitle}>Create lending agreement</Text>
+                  <Text style={styles.tradeCreateKicker}>{spec ? spec.documentTitle : "New agreement"}</Text>
+                  <Text style={styles.tradeCreateTitle}>
+                    {spec ? `${spec.label} agreement` : "What are you agreeing?"}
+                  </Text>
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => setProposeOpen(false)} style={styles.walletActionClose}>
                   <Text style={styles.walletActionCloseText}>✕</Text>
                 </Pressable>
               </View>
-              <Field keyboardType="email-address" label="Borrower email (optional)" onChangeText={setBorrowerEmail} value={borrowerEmail} />
-              <Field label="Borrower name (for phone invite)" onChangeText={setBorrowerName} value={borrowerName} />
-              <Field keyboardType="phone-pad" label="Principal (NGN)" onChangeText={setPrincipalAmount} value={principalAmount} />
-              <Field keyboardType="phone-pad" label="Interest (NGN)" onChangeText={setInterestAmount} value={interestAmount} />
-              <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
-              <Field label="Purpose (optional)" onChangeText={setPurpose} value={purpose} />
-              <Field
-                keyboardType="phone-pad"
-                label="Borrower phone (optional)"
-                onChangeText={setBorrowerPhone}
-                value={borrowerPhone}
-              />
-              <Pressable
-                accessibilityRole="button"
-                disabled={disabled || !borrowerPhone.trim()}
-                onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
-                style={[
-                  styles.preferenceButton,
-                  borrowerWhatsappOptIn && styles.preferenceButtonActive,
-                  (disabled || !borrowerPhone.trim()) && styles.buttonDisabled,
-                ]}
-              >
-                <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
-                  {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
-                </Text>
-                <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={disabled}
-                onPress={onSubmitPropose}
-                style={[styles.primaryButton, disabled && styles.buttonDisabled]}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.primaryButtonText}>Generate agreement</Text>
-                )}
-              </Pressable>
+
+              {!spec ? (
+                // Step 1 — nothing but the choice. Asking for a property address
+                // before knowing it's a tenancy is what makes a form a wall.
+                <View style={styles.agreementTypeList}>
+                  {AGREEMENT_TYPES.map((option) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={option.type}
+                      onPress={() => onPickType(option.type)}
+                      style={styles.agreementTypeOption}
+                    >
+                      <View style={styles.agreementTypeOptionIcon}>
+                        <Text style={styles.agreementTypeOptionIconText}>{option.icon}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.agreementTypeOptionLabel}>{option.label}</Text>
+                        <Text style={styles.agreementTypeOptionTagline}>{option.tagline}</Text>
+                      </View>
+                      <Text style={styles.agreementTypeOptionChevron}>›</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                // Step 2 — only the fields this type actually needs.
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setAgreementType(null)}
+                    style={styles.agreementTypeSwitch}
+                  >
+                    <Text style={styles.agreementTypeSwitchText}>‹ {spec.label} · change</Text>
+                  </Pressable>
+
+                  {/* Trust Profile Card - Top Priority */}
+                  <View style={{ marginBottom: 16, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: theme.outlineVariant }}>
+                    <Field
+                      keyboardType="email-address"
+                      label="Assist email (optional)"
+                      onChangeText={setBorrowerEmail}
+                      onBlur={onLookupBorrower}
+                      value={borrowerEmail}
+                    />
+
+                    {isLookingUpBorrower ? (
+                      <View style={{ marginTop: 12, alignItems: "center", paddingVertical: 12 }}>
+                        <ActivityIndicator size="small" color={theme.primary} />
+                        <Text style={{ marginTop: 8, fontSize: 12, color: theme.onSurfaceVariant }}>Checking trust profile...</Text>
+                      </View>
+                    ) : borrowerLookup && agreementType && (agreementType === "LENDING" || agreementType === "RENT" || agreementType === "SERVICE" || agreementType === "INSTALLMENT" || agreementType === "SALARY_ADVANCE") ? (
+                      <View style={{ marginTop: 12, padding: 12, backgroundColor: "#e8f5e9", borderRadius: 12, borderLeftWidth: 4, borderLeftColor: "#2e7d32" }}>
+                        <View style={{ marginBottom: 10 }}>
+                          <Text style={{ fontSize: 11, fontWeight: "800", color: "#1b5e20", letterSpacing: 0.5, marginBottom: 4 }}>
+                            {agreementType === "RENT" ? "LANDLORD'S TRUST CHECK" :
+                             agreementType === "SERVICE" ? "CLIENT'S TRUST CHECK" :
+                             agreementType === "INSTALLMENT" ? "SELLER'S TRUST CHECK" :
+                             agreementType === "SALARY_ADVANCE" ? "EMPLOYER'S TRUST CHECK" :
+                             "LENDER'S TRUST CHECK"}
+                          </Text>
+                          <Text style={{ fontSize: 16, fontWeight: "900", color: "#1b5e20" }}>{borrowerLookup.borrowerName}</Text>
+                        </View>
+
+                        <View style={{ backgroundColor: "rgba(255,255,255,0.8)", borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                            <Text style={{ fontSize: 13, fontWeight: "600", color: theme.onSurface }}>Trust Tier</Text>
+                            <View style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: borrowerLookup.financialTrustTier === "NEW" ? "#ffebee" : "#f0f4c3", borderRadius: 6 }}>
+                              <Text style={{ fontSize: 13, fontWeight: "800", color: borrowerLookup.financialTrustTier === "NEW" ? "#c62828" : "#827717" }}>{borrowerLookup.financialTrustTier}</Text>
+                            </View>
+                          </View>
+
+                          <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 8 }}>
+                            <Text style={{ fontSize: 13, fontWeight: "600", color: theme.onSurface }}>Assist Score</Text>
+                            <Text style={{ fontSize: 14, fontWeight: "800", color: theme.onSurface }}>{borrowerLookup.assistScore}</Text>
+                          </View>
+
+                          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                            <Text style={{ fontSize: 13, fontWeight: "600", color: theme.onSurface }}>{borrowerLookup.metric || "On-time Payment"}</Text>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Text style={{ fontSize: 14, fontWeight: "800", color: (borrowerLookup.onTimePaymentRate || borrowerLookup.completionRate || borrowerLookup.repaymentRate || 0) > 85 ? "#1b5e20" : (borrowerLookup.onTimePaymentRate || borrowerLookup.completionRate || borrowerLookup.repaymentRate || 0) > 70 ? "#827717" : "#c62828" }}>
+                                {borrowerLookup.onTimePaymentRate ?? borrowerLookup.completionRate ?? borrowerLookup.repaymentRate ?? 0}%
+                              </Text>
+                              <Text style={{ fontSize: 16 }}>
+                                {(borrowerLookup.onTimePaymentRate ?? borrowerLookup.completionRate ?? borrowerLookup.repaymentRate ?? 0) > 85 ? "🟢" : (borrowerLookup.onTimePaymentRate ?? borrowerLookup.completionRate ?? borrowerLookup.repaymentRate ?? 0) > 70 ? "🟡" : "🔴"}
+                              </Text>
+                            </View>
+                          </View>
+
+                          {/* Type-specific metrics */}
+                          {agreementType === "RENT" && borrowerLookup.completedTenancies !== undefined ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#d0d0d0" }}>
+                              <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#1b5e20" }}>{borrowerLookup.completedTenancies}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Completed</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#827717" }}>{borrowerLookup.activeTenancies}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Active</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#c62828" }}>{borrowerLookup.evictionHistory}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Evictions</Text>
+                                </View>
+                              </View>
+                            </View>
+                          ) : agreementType === "SERVICE" && borrowerLookup.completedServices !== undefined ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#d0d0d0" }}>
+                              <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#1b5e20" }}>{borrowerLookup.completedServices}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Completed</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#827717" }}>{borrowerLookup.activeServices}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Active</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#c62828" }}>{borrowerLookup.disputedServices}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Disputed</Text>
+                                </View>
+                              </View>
+                            </View>
+                          ) : agreementType === "INSTALLMENT" && borrowerLookup.completedInstallments !== undefined ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#d0d0d0" }}>
+                              <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#1b5e20" }}>{borrowerLookup.completedInstallments}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Completed</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#827717" }}>{borrowerLookup.activeInstallments}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Active</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#c62828" }}>{borrowerLookup.defaultedInstallments}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Defaulted</Text>
+                                </View>
+                              </View>
+                            </View>
+                          ) : agreementType === "SALARY_ADVANCE" && borrowerLookup.completedAdvances !== undefined ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#d0d0d0" }}>
+                              <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#1b5e20" }}>{borrowerLookup.completedAdvances}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Repaid</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#827717" }}>{borrowerLookup.activeAdvances}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Active</Text>
+                                </View>
+                                <View style={{ alignItems: "center" }}>
+                                  <Text style={{ fontSize: 14, fontWeight: "900", color: "#c62828" }}>{borrowerLookup.defaultedAdvances}</Text>
+                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#666", marginTop: 2 }}>Defaulted</Text>
+                                </View>
+                              </View>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {((borrowerLookup.defaultedAgreementsCount || borrowerLookup.evictionHistory || borrowerLookup.disputedServices || borrowerLookup.defaultedInstallments || borrowerLookup.defaultedAdvances) || 0) > 0 ? (
+                          <View style={{ padding: 10, backgroundColor: "#ffebee", borderRadius: 8, borderLeftWidth: 3, borderLeftColor: "#c62828" }}>
+                            <Text style={{ fontSize: 12, fontWeight: "700", color: "#c62828" }}>
+                              ⚠
+                              {agreementType === "RENT" && borrowerLookup.evictionHistory ? ` ${borrowerLookup.evictionHistory} eviction${borrowerLookup.evictionHistory > 1 ? "s" : ""}` :
+                               agreementType === "SERVICE" && borrowerLookup.disputedServices ? ` ${borrowerLookup.disputedServices} disputed service${borrowerLookup.disputedServices > 1 ? "s" : ""}` :
+                               agreementType === "INSTALLMENT" && borrowerLookup.defaultedInstallments ? ` ${borrowerLookup.defaultedInstallments} defaulted installment${borrowerLookup.defaultedInstallments > 1 ? "s" : ""}` :
+                               agreementType === "SALARY_ADVANCE" && borrowerLookup.defaultedAdvances ? ` ${borrowerLookup.defaultedAdvances} unpaid advance${borrowerLookup.defaultedAdvances > 1 ? "s" : ""}` :
+                               ` ${borrowerLookup.defaultedAgreementsCount} past default${borrowerLookup.defaultedAgreementsCount > 1 ? "s" : ""}`}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <Field
+                    label={`${spec.counterpartyLabel} name`}
+                    onChangeText={setBorrowerName}
+                    value={borrowerName}
+                  />
+                  <Field
+                    keyboardType="phone-pad"
+                    label={`${spec.counterpartyLabel} phone`}
+                    onChangeText={setBorrowerPhone}
+                    value={borrowerPhone}
+                  />
+                  <Field
+                    keyboardType="email-address"
+                    label="Assist email (optional)"
+                    onChangeText={setBorrowerEmail}
+                    onBlur={onLookupBorrower}
+                    value={borrowerEmail}
+                  />
+
+                  {spec.subjectLabel ? (
+                    <Field
+                      label={spec.subjectLabel}
+                      onChangeText={setSubjectReference}
+                      placeholder={spec.subjectPlaceholder}
+                      value={subjectReference}
+                    />
+                  ) : null}
+
+                  <Field
+                    keyboardType="phone-pad"
+                    label={`${spec.amountLabel} (NGN)`}
+                    onChangeText={setPrincipalAmount}
+                    value={principalAmount}
+                  />
+                  <Text style={styles.agreementFieldHint}>{spec.amountHint}</Text>
+
+                  {spec.allowedFrequencies.length > 1 ? (
+                    <View style={{ marginTop: 12 }}>
+                      <Text style={styles.agreementSegmentedLabel}>PAID</Text>
+                      <View style={styles.agreementSegmented}>
+                        {spec.allowedFrequencies.map((frequency) => {
+                          const active = scheduleFrequency === frequency;
+                          return (
+                            <Pressable
+                              accessibilityRole="button"
+                              key={frequency}
+                              onPress={() => setScheduleFrequency(frequency)}
+                              style={[styles.agreementSegment, active && styles.agreementSegmentActive]}
+                            >
+                              <Text style={[styles.agreementSegmentText, active && styles.agreementSegmentTextActive]}>
+                                {FREQUENCY_LABELS[frequency]}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                      {agreementType === "RENT" && scheduleFrequency === "ANNUAL" ? (
+                        <Text style={styles.agreementFieldHint}>
+                          Rent for each year falls due at the start of that year.
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {isScheduled ? (
+                    <Field
+                      keyboardType="phone-pad"
+                      label={`Number of ${PERIOD_NOUNS[scheduleFrequency]}s`}
+                      onChangeText={setPeriodCount}
+                      value={periodCount}
+                    />
+                  ) : spec.supportsInterest ? (
+                    // Interest is opt-in, like a group's admin fee — plenty of
+                    // lending between people who trust each other charges nothing.
+                    <>
+                      <View style={styles.toggleRow}>
+                        <View style={styles.toggleRowCopy}>
+                          <Text style={styles.toggleRowLabel}>Charge interest</Text>
+                          <Text style={styles.groupMeta}>Leave off for an interest-free loan</Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="switch"
+                          accessibilityState={{ checked: interestEnabled, disabled }}
+                          disabled={disabled}
+                          onPress={() => setInterestEnabled(!interestEnabled)}
+                          style={[styles.switchTrack, interestEnabled && styles.switchTrackOn, disabled && styles.buttonDisabled]}
+                        >
+                          <View style={styles.switchKnob} />
+                        </Pressable>
+                      </View>
+                      {interestEnabled ? (
+                        <Field
+                          keyboardType="phone-pad"
+                          label="Interest / fee (NGN)"
+                          onChangeText={setInterestAmount}
+                          value={interestAmount}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+
+                  {isScheduled ? (
+                    <DateField label="Starts on" mode="future" onChange={setStartAt} value={startAt} />
+                  ) : (
+                    <DateField label="Due date" mode="future" onChange={setDueAt} value={dueAt} />
+                  )}
+
+                  {/* Progressive disclosure: optional fields stay folded away so
+                      the default form is short enough to read on a phone. */}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setShowMoreDetails(!showMoreDetails)}
+                    style={styles.agreementDisclosure}
+                  >
+                    <Text style={styles.agreementDisclosureText}>More details</Text>
+                    <Text style={styles.agreementDisclosureText}>{showMoreDetails ? "▴" : "▾"}</Text>
+                  </Pressable>
+
+                  {showMoreDetails ? (
+                    <View style={styles.agreementDisclosurePanel}>
+                      {spec.supportsDeposit ? (
+                        <>
+                          <Field
+                            keyboardType="phone-pad"
+                            label={`${agreementType === "RENT" ? "Security deposit (caution fee)" : "Deposit paid"} (NGN, optional)`}
+                            onChangeText={setDepositAmount}
+                            value={depositAmount}
+                          />
+                          <Text style={styles.agreementFieldHint}>
+                            {agreementType === "RENT"
+                              ? "Refundable caution fee held by the landlord against damage or unpaid rent, returned at the end of the tenancy. Recorded as evidence — Assist never holds or moves it."
+                              : "Amount already paid up front toward the price. Recorded as evidence — Assist never holds or moves it."}
+                          </Text>
+                        </>
+                      ) : null}
+                      <Field label="Notes (optional)" onChangeText={setPurpose} value={purpose} />
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={disabled || !borrowerPhone.trim()}
+                        onPress={() => setBorrowerWhatsappOptIn(!borrowerWhatsappOptIn)}
+                        style={[
+                          styles.preferenceButton,
+                          borrowerWhatsappOptIn && styles.preferenceButtonActive,
+                          (disabled || !borrowerPhone.trim()) && styles.buttonDisabled,
+                        ]}
+                      >
+                        <Text style={[styles.preferenceButtonText, borrowerWhatsappOptIn && styles.preferenceButtonTextActive]}>
+                          {borrowerWhatsappOptIn ? "WhatsApp invite will be sent" : "Send WhatsApp invite"}
+                        </Text>
+                        <Text style={styles.groupMeta}>Only if this number is on WhatsApp</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  {amountValue > 0 ? (
+                    <View style={styles.agreementSummaryStrip}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.agreementSummaryLabel}>TOTAL</Text>
+                        <Text style={styles.agreementSummaryValue}>₦{totalValue.toLocaleString()}</Text>
+                      </View>
+                      {isScheduled ? (
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.agreementSummaryLabel}>SCHEDULE</Text>
+                          <Text style={styles.agreementSummaryValue}>
+                            ₦{amountValue.toLocaleString()} × {periodCountValue}{" "}
+                            {PERIOD_NOUNS[scheduleFrequency]}
+                            {periodCountValue === 1 ? "" : "s"}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <Text style={styles.agreementFootNote}>
+                    {spec.disbursesOnAcceptance
+                      ? `₦${amountValue.toLocaleString()} moves from your wallet to the borrower once they accept.`
+                      : "No money moves on acceptance. Assist records the agreement and tracks payments against it."}
+                  </Text>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={disabled}
+                    onPress={onSubmitPropose}
+                    style={[styles.primaryButton, disabled && styles.buttonDisabled]}
+                  >
+                    {isSubmitting ? (
+                      <ActivityIndicator color="#ffffff" />
+                    ) : (
+                      <Text style={styles.primaryButtonText}>Generate {spec.documentTitle.toLowerCase()}</Text>
+                    )}
+                  </Pressable>
+                </>
+              )}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -6799,9 +7968,9 @@ function AdminWorkspaceCard({
       {groupDetail ? (
         <>
           <StatusRow label="Role" value={isGroupAdmin ? "Group admin" : role} />
-          <StatusRow label="Status" value={groupDetail.group.status} pill />
+          <StatusRow label="Status" value={humanizeEnum(groupDetail.group.status)} pill />
           <StatusRow label="Members" value={`${groupDetail.members.length}/${groupDetail.group.memberCap ?? "Open"}`} />
-          <StatusRow label="Cycle next" value={groupDetail.cycleSummary.nextAction} />
+          <StatusRow label="Cycle next" value={humanizeEnum(groupDetail.cycleSummary.nextAction)} />
           <StatusRow
             label="Admin fee"
             value={
@@ -6878,7 +8047,7 @@ function CycleReadinessCard({
       <View style={styles.readinessPanel}>
         <Text style={styles.cardTitle}>{readiness.title}</Text>
         <Text style={styles.emptyText}>{readiness.body}</Text>
-        <StatusRow label="Group" value={selectedGroup ? selectedGroup.status : "Not selected"} />
+        <StatusRow label="Group" value={selectedGroup ? humanizeEnum(selectedGroup.status) : "Not selected"} />
         <StatusRow label="Membership" value={isMember ? "Active member" : "Not joined"} />
         <StatusRow label="Cycles" value={cycles.length ? `${cycles.length} available` : "None yet"} />
         <StatusRow label="Next action" value={readiness.nextAction} />
@@ -6957,12 +8126,26 @@ const verificationTierCopy: Record<string, { label: string; description: string 
 const verificationTierOrder = ["LEVEL_0", "LEVEL_1", "LEVEL_2", "LEVEL_3"];
 
 // Trust Score v2 tier identity (0–1000).
+// Tier colours stay in the platform's brand-blue family so the score always
+// reads as "Assist", not a stoplight — progression is shown by deepening blue,
+// with gold reserved for the aspirational top tier. (Was green for BUILDING,
+// which looked off-brand.)
 const trustTierMeta: Record<string, { emoji: string; color: string }> = {
-  BUILDING: { emoji: "🌱", color: "#4f9a6c" },
-  TRUSTED: { emoji: "🤝", color: "#2b8cb0" },
-  RELIABLE: { emoji: "⭐", color: "#2f6fd0" },
-  PILLAR: { emoji: "🏛️", color: "#5b54cc" },
-  GUARDIAN: { emoji: "👑", color: "#bf9834" }
+  NEW: { emoji: "🌱", color: "#3b82f6" },
+  GROWING: { emoji: "🌿", color: "#2563eb" },
+  ESTABLISHED: { emoji: "🤝", color: "#1d4ed8" },
+  TRUSTED: { emoji: "⭐", color: "#1e3a8a" },
+  PREMIER: { emoji: "👑", color: "#bf9834" }
+};
+
+// Current Credit Commitments band → colour. Low reads calm/green, heavy reads
+// amber — a signal, not a judgement.
+const commitmentTierMeta: Record<string, string> = {
+  MINIMAL: "#2f9e6f",
+  LOW: "#2f9e6f",
+  MODERATE: "#2f6fd0",
+  HIGH: "#c07d1a",
+  VERY_HIGH: "#b0402a"
 };
 
 // 270° arc gauge (0–1000) drawn with react-native-svg — a background track plus
@@ -7002,31 +8185,153 @@ function TrustGauge({ score, color }: { score: number; color: string }) {
   );
 }
 
+function ShareProfileCardMobile({ assistId, onSearchPress }: { assistId: string; onSearchPress: () => void }) {
+  const [copiedId, setCopiedId] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const shareUrl = `${webAppUrl("")}/trust/profile/${assistId}`;
+  const displayId = assistId.replace(/^AST-/, "AT");
+
+  function copyId() {
+    try {
+      if (Clipboard && typeof Clipboard.setString === "function") {
+        Clipboard.setString(displayId);
+        setCopiedId(true);
+        setTimeout(() => setCopiedId(false), 1800);
+      } else {
+        Alert.alert("Trust ID", displayId, [
+          { text: "Copy", onPress: () => {
+            try {
+              Clipboard.setString(displayId);
+              setCopiedId(true);
+              setTimeout(() => setCopiedId(false), 1800);
+            } catch { }
+          }},
+          { text: "Close", style: "cancel" }
+        ]);
+      }
+    } catch (err) {
+      Alert.alert("Copy Failed", "Your Trust ID is: " + displayId);
+    }
+  }
+
+  function copyLink() {
+    try {
+      if (Clipboard && typeof Clipboard.setString === "function") {
+        Clipboard.setString(shareUrl);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
+      } else {
+        Alert.alert("Profile Link", shareUrl, [
+          { text: "Copy", onPress: () => {
+            try {
+              Clipboard.setString(shareUrl);
+              setCopiedLink(true);
+              setTimeout(() => setCopiedLink(false), 1800);
+            } catch { }
+          }},
+          { text: "Close", style: "cancel" }
+        ]);
+      }
+    } catch (err) {
+      Alert.alert("Copy Failed", "Your share link is: " + shareUrl);
+    }
+  }
+
+  return (
+    <View style={styles.shareProfileCard}>
+      <View>
+        <Text style={styles.shareCardLabel}>Your Assist Profile</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 4 }}>
+          <Text style={styles.shareCardId}>{displayId || "Loading..."}</Text>
+          <Pressable
+            onPress={copyId}
+            style={{
+              borderWidth: 1,
+              borderColor: theme.outline,
+              borderRadius: 4,
+              paddingVertical: 4,
+              paddingHorizontal: 8
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: "600", color: theme.onSurfaceVariant }}>
+              {copiedId ? "✓" : "Copy"}
+            </Text>
+          </Pressable>
+        </View>
+        <Text style={styles.shareCardHint}>Share your trust profile with others, or search to view others' trust profiles.</Text>
+      </View>
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+        <Pressable
+          onPress={copyLink}
+          style={[styles.primaryButton, { flex: 1, minHeight: 36 }]}
+        >
+          <Text style={styles.primaryButtonText}>{copiedLink ? "Copied ✓" : "Copy link"}</Text>
+        </Pressable>
+        <Pressable
+          onPress={onSearchPress}
+          style={[styles.secondaryButton, { flex: 1, minHeight: 36 }]}
+        >
+          <Text style={styles.secondaryButtonText}>Search</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function ScoreCard({ score, isBusiness = false }: { score: AssistScoreResponse | null; isBusiness?: boolean }) {
+  const [verificationOpen, setVerificationOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [seeMoreOpen, setSeeMoreOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Array<{ assistId: string; displayName: string; verified: boolean }> | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  async function handleSearch() {
+    if (!session || searchQuery.trim().length < 2) return;
+    setSearchLoading(true);
+    setSearchError(null);
+    try {
+      const data = await searchTrustProfiles(session.tokens.accessToken, searchQuery.trim());
+      setSearchResults(data.results.map((r: any) => ({
+        assistId: r.assistId ?? r.userId,
+        displayName: r.displayName,
+        verified: r.verified
+      })));
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : "Search failed");
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  }
+
   if (!score) {
     return (
       <View style={styles.scoreCard}>
-        <Text style={styles.cardKicker}>Trust Score</Text>
+        <Text style={styles.cardKicker}>Trust Profile</Text>
         <Text style={styles.scoreValue}>---</Text>
       </View>
     );
   }
 
-  const { components } = score.score;
+  const { components, creditCommitments, recommendations, improvements } = score.score;
   const currentTierIndex = verificationTierOrder.indexOf(score.score.verificationLevel);
+  const recoToneColor: Record<string, string> = {
+    positive: "#2f9e6f",
+    caution: "#b0402a",
+    neutral: "#2f6fd0"
+  };
   const tierMeta = trustTierMeta[score.score.tier.key] ?? { emoji: "🌱", color: theme.primary };
-  const breakdown = [
-    { label: "Account & ID", value: components.identityWallet, max: 150 },
-    { label: isBusiness ? "Trade & repayments" : "Paying on time", value: components.contributionReliability, max: 320 },
-    { label: "Trusted by others", value: components.communityTrust, max: 110 },
-    { label: "Time & activity", value: components.tenureDepth, max: 70 },
-    { label: "Bank link", value: components.financialStability, max: 50 }
-  ];
+  const commitmentColor = commitmentTierMeta[creditCommitments.level] ?? theme.primary;
 
   return (
     <View style={styles.scoreCard}>
+      <ShareProfileCardMobile assistId={score.score.assistId} onSearchPress={() => setSearchModalOpen(true)} />
+
       <View style={styles.trustHero}>
-        <Text style={styles.trustHeroCaption}>Trust Score</Text>
+        <Text style={styles.trustHeroCaption}>Financial Trust</Text>
         <TrustGauge score={score.score.score} color={tierMeta.color} />
         <View style={[styles.tierPill, { backgroundColor: tierMeta.color }]}>
           <Text style={styles.tierPillText}>
@@ -7036,89 +8341,302 @@ function ScoreCard({ score, isBusiness = false }: { score: AssistScoreResponse |
         <Text style={styles.nextTierText}>
           {score.score.nextTier
             ? `${score.score.pointsToNextTier} pts to ${score.score.nextTier.name}`
-            : "Top tier reached 🎉"}
+            : "Top level reached 🎉"}
         </Text>
       </View>
 
-      <View style={styles.breakdownCard}>
-        <Text style={styles.breakdownHeading}>Score breakdown</Text>
-        {breakdown.map((item) => {
-          const percent = Math.max(0, Math.min(100, (item.value / item.max) * 100));
-          return (
-            <View key={item.label} style={styles.breakdownRow}>
-              <View style={styles.breakdownRowHead}>
-                <Text style={styles.breakdownRowLabel}>{item.label}</Text>
-                <Text style={styles.breakdownRowValue}>
-                  {item.value}
-                  <Text style={styles.breakdownRowMax}> / {item.max}</Text>
-                </Text>
-              </View>
-              <View style={styles.breakdownRowTrack}>
-                <View style={[styles.breakdownRowFill, { width: `${percent}%`, backgroundColor: tierMeta.color }]} />
-              </View>
+      <View style={styles.commitmentCard}>
+        <View style={styles.commitmentHead}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.commitmentHeading}>Credit Commitments</Text>
+          </View>
+          <View style={[styles.commitmentBadge, { backgroundColor: commitmentColor }]}>
+            <Text style={styles.commitmentBadgeText}>{creditCommitments.label}</Text>
+          </View>
+        </View>
+      </View>
+
+      {recommendations.slice(0, 1).length ? (
+        <View style={styles.recoCard}>
+          <Text style={styles.breakdownHeading}>Profile Insights</Text>
+          {recommendations.slice(0, 1).map((reco, index) => (
+            <View key={`${reco.text}-${index}`} style={styles.recoRow}>
+              <View style={[styles.recoDot, { backgroundColor: recoToneColor[reco.tone] ?? theme.primary }]} />
+              <Text style={styles.recoText}>{reco.text}</Text>
             </View>
-          );
-        })}
-      </View>
-
-      <View style={styles.privacyCard}>
-        <View style={styles.privacyIconBadge}>
-          <Text style={styles.privacyIconText}>i</Text>
+          ))}
         </View>
-        <View style={styles.privacyTextBlock}>
-          <Text style={styles.privacyTitle}>Privacy Assurance</Text>
-          <Text style={styles.privacyBody}>
-            Assist NG never stores raw NIN, BVN, or document images — only the derived verification result.
-          </Text>
-        </View>
-      </View>
+      ) : null}
 
-      <Text style={styles.verificationFrameworkTitle}>Verification Framework</Text>
-      <View style={styles.verificationGrid}>
-        {verificationTierOrder.map((tier, index) => {
-          const copy = verificationTierCopy[tier];
-          const isCompleted = index < currentTierIndex;
-          const isActive = index === currentTierIndex;
-          const isLocked = index > currentTierIndex;
-          return (
-            <View
-              key={tier}
-              style={[
-                styles.verificationTierCard,
-                isActive && styles.verificationTierCardActive,
-                isLocked && styles.verificationTierCardLocked
-              ]}
-            >
-              <Text style={styles.verificationTierLevel}>Level {index}</Text>
-              <Text style={[styles.verificationTierName, isLocked && styles.verificationTierNameLocked]}>{copy.label}</Text>
-              <Text style={styles.verificationTierDescription}>{copy.description}</Text>
-              <Text
-                style={[
-                  styles.verificationTierStatus,
-                  isCompleted && styles.verificationTierStatusCompleted,
-                  isLocked && styles.verificationTierStatusLocked
-                ]}
-              >
-                {isCompleted ? "Completed" : isActive ? "Current tier" : "Locked"}
+      {improvements.slice(0, 1).length ? (
+        <View style={styles.improveCard}>
+          <Text style={styles.breakdownHeading}>Quick Win</Text>
+          {improvements.slice(0, 1).map((step) => (
+            <View key={step.id} style={styles.improveRow}>
+              <View style={styles.improveRowHead}>
+                <Text style={styles.improveTitle}>{step.title}</Text>
+                <View style={styles.improvePointsBadge}>
+                  <Text style={styles.improvePointsText}>+{step.points}</Text>
+                </View>
+              </View>
+              <Text style={styles.improveReason}>{step.reason}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <Pressable
+        onPress={() => setSeeMoreOpen(!seeMoreOpen)}
+        style={[
+          styles.accordionTrigger,
+          { marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.outlineVariant }
+        ]}
+      >
+        <Text style={styles.accordionTitle}>See More</Text>
+        <Text style={styles.accordionChevron}>{seeMoreOpen ? "−" : "+"}</Text>
+      </Pressable>
+
+      {seeMoreOpen ? (
+        <>
+          <View style={styles.breakdownCard}>
+            <Text style={styles.breakdownHeading}>Score Components</Text>
+            {[
+              { label: "Identity", value: components.identityWallet, max: 150 },
+              { label: "Payment History", value: components.contributionReliability, max: 320 },
+              { label: "Community", value: components.communityTrust, max: 110 },
+              { label: "Activity", value: components.tenureDepth, max: 70 },
+              { label: "Bank", value: components.financialStability, max: 50 }
+            ].map((item) => {
+              const percent = Math.max(0, Math.min(100, (item.value / item.max) * 100));
+              return (
+                <View key={item.label} style={[styles.breakdownRow, { marginBottom: 8 }]}>
+                  <View style={styles.breakdownRowHead}>
+                    <Text style={styles.breakdownRowLabel}>{item.label}</Text>
+                    <Text style={styles.breakdownRowValue}>
+                      {item.value}
+                      <Text style={styles.breakdownRowMax}> / {item.max}</Text>
+                    </Text>
+                  </View>
+                  <View style={styles.breakdownRowTrack}>
+                    <View style={[styles.breakdownRowFill, { width: `${percent}%`, backgroundColor: tierMeta.color }]} />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+
+          {recommendations.length > 1 ? (
+            <View style={styles.recoCard}>
+              <Text style={styles.breakdownHeading}>All Insights</Text>
+              <Text style={styles.recoNote}>Based on verified activity, not an approval.</Text>
+              {recommendations.map((reco, index) => (
+                <View key={`${reco.text}-${index}`} style={styles.recoRow}>
+                  <View style={[styles.recoDot, { backgroundColor: recoToneColor[reco.tone] ?? theme.primary }]} />
+                  <Text style={styles.recoText}>{reco.text}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {improvements.length > 1 ? (
+            <View style={styles.improveCard}>
+              <Text style={styles.breakdownHeading}>All Next Steps</Text>
+              {improvements.map((step) => (
+                <View key={step.id} style={styles.improveRow}>
+                  <View style={styles.improveRowHead}>
+                    <Text style={styles.improveTitle}>{step.title}</Text>
+                    <View style={styles.improvePointsBadge}>
+                      <Text style={styles.improvePointsText}>+{step.points}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.improveReason}>{step.reason}</Text>
+                  <Text style={styles.improveEffort}>⏱ {step.effort}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <View style={styles.privacyCard}>
+            <View style={styles.privacyIconBadge}>
+              <Text style={styles.privacyIconText}>i</Text>
+            </View>
+            <View style={styles.privacyTextBlock}>
+              <Text style={styles.privacyTitle}>Privacy Assurance</Text>
+              <Text style={styles.privacyBody}>
+                Assist never stores raw NIN, BVN, or document images — only the derived verification result.
               </Text>
             </View>
-          );
-        })}
-      </View>
-
-      <View style={styles.eventStrip}>
-        {score.events.slice(0, 3).map((event) => (
-          <View key={event.id} style={styles.eventPill}>
-            <Text style={styles.eventType}>{atsEventLabel(event.eventType)}</Text>
-            <Text style={styles.eventPoints}>
-              {(() => {
-                const pts = atsEventPoints(event.eventType, event.points);
-                return pts > 0 ? `+${pts}` : pts;
-              })()}
-            </Text>
           </View>
-        ))}
-      </View>
+
+          <Pressable
+            onPress={() => setVerificationOpen(!verificationOpen)}
+            style={styles.accordionTrigger}
+          >
+            <Text style={styles.accordionTitle}>Verification Framework</Text>
+            <Text style={styles.accordionChevron}>{verificationOpen ? "−" : "+"}</Text>
+          </Pressable>
+          {verificationOpen ? (
+            <View style={styles.verificationGrid}>
+              {verificationTierOrder.map((tier, index) => {
+                const copy = verificationTierCopy[tier];
+                const isCompleted = index < currentTierIndex;
+                const isActive = index === currentTierIndex;
+                const isLocked = index > currentTierIndex;
+                return (
+                  <View
+                    key={tier}
+                    style={[
+                      styles.verificationTierCard,
+                      isActive && styles.verificationTierCardActive,
+                      isLocked && styles.verificationTierCardLocked
+                    ]}
+                  >
+                    <Text style={styles.verificationTierLevel}>Level {index}</Text>
+                    <Text style={[styles.verificationTierName, isLocked && styles.verificationTierNameLocked]}>{copy.label}</Text>
+                    <Text style={styles.verificationTierDescription}>{copy.description}</Text>
+                    <Text
+                      style={[
+                        styles.verificationTierStatus,
+                        isCompleted && styles.verificationTierStatusCompleted,
+                        isLocked && styles.verificationTierStatusLocked
+                      ]}
+                    >
+                      {isCompleted ? "Completed" : isActive ? "Current tier" : "Locked"}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+
+          <Pressable
+            onPress={() => setEventsOpen(!eventsOpen)}
+            style={styles.accordionTrigger}
+          >
+            <Text style={styles.accordionTitle}>Recent Score Events</Text>
+            <Text style={styles.accordionChevron}>{eventsOpen ? "−" : "+"}</Text>
+          </Pressable>
+          {eventsOpen ? (
+            <View style={styles.eventStrip}>
+              {score.events.slice(0, 8).map((event) => (
+                <View key={event.id} style={styles.eventPill}>
+                  <Text style={styles.eventType}>{atsEventLabel(event.eventType)}</Text>
+                  <Text style={styles.eventPoints}>
+                    {(() => {
+                      const pts = atsEventPoints(event.eventType, event.points);
+                      return pts > 0 ? `+${pts}` : pts;
+                    })()}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <TrustExplainerAccordion />
+        </>
+      ) : null}
+
+      {searchModalOpen ? (
+        <Modal
+          animationType="slide"
+          transparent={false}
+          visible={searchModalOpen}
+          onRequestClose={() => setSearchModalOpen(false)}
+        >
+          <SafeAreaView style={{ flex: 1, backgroundColor: theme.surface }}>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+              <Pressable onPress={() => { setSearchModalOpen(false); setSearchQuery(""); setSearchResults(null); setSearchError(null); }} style={{ padding: 8 }}>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: theme.onSurface }}>←</Text>
+              </Pressable>
+              <TextInput
+                style={{
+                  flex: 1,
+                  fontSize: 16,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  backgroundColor: theme.outlineVariant,
+                  borderRadius: 8,
+                  color: theme.onSurface
+                }}
+                placeholder="Search Trust ID or name..."
+                placeholderTextColor={theme.onSurfaceVariant}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoFocus
+              />
+              <Pressable
+                onPress={() => {
+                  if (!searchLoading && searchQuery.trim().length >= 2) {
+                    handleSearch();
+                  }
+                }}
+                style={({ pressed }) => ({
+                  backgroundColor: searchLoading || searchQuery.trim().length < 2
+                    ? theme.outlineVariant
+                    : pressed ? theme.onPrimary : theme.primary,
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: 8,
+                  opacity: searchLoading || searchQuery.trim().length < 2 ? 0.5 : 1
+                })}
+              >
+                <Text style={{ color: theme.surface, fontWeight: "600", fontSize: 14 }}>
+                  {searchLoading ? "..." : "Go"}
+                </Text>
+              </Pressable>
+            </View>
+            <ScrollView style={{ flex: 1, paddingHorizontal: 16 }}>
+              {searchResults === null ? (
+                <View style={{ paddingVertical: 40, alignItems: "center" }}>
+                  <Text style={{ fontSize: 16, color: theme.onSurfaceVariant }}>Enter a Trust ID or name and press Go to search</Text>
+                </View>
+              ) : searchLoading ? (
+                <View style={{ paddingVertical: 40, alignItems: "center" }}>
+                  <Text style={{ fontSize: 16, color: theme.onSurfaceVariant }}>Searching...</Text>
+                </View>
+              ) : searchError ? (
+                <View style={{ paddingVertical: 20 }}>
+                  <Text style={{ fontSize: 14, color: theme.error ?? "#b00020" }}>{searchError}</Text>
+                </View>
+              ) : (
+                <View style={{ paddingVertical: 16 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.onSurfaceVariant, marginBottom: 8 }}>SEARCH RESULTS</Text>
+                  {searchResults.length === 0 ? (
+                    <Text style={{ fontSize: 14, color: theme.onSurfaceVariant }}>No profiles found for "{searchQuery.trim()}"</Text>
+                  ) : (
+                    searchResults.map((result) => (
+                      <Pressable
+                        key={result.assistId}
+                        onPress={() => {
+                          Linking.openURL(`${webAppUrl("")}/trust/profile/${result.assistId}`);
+                          setSearchModalOpen(false);
+                        }}
+                        style={{
+                          paddingVertical: 12,
+                          paddingHorizontal: 12,
+                          backgroundColor: theme.outlineVariant,
+                          borderRadius: 8,
+                          marginBottom: 8
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                          <View>
+                            <Text style={{ fontSize: 14, fontWeight: "600", color: theme.onSurface }}>{result.displayName}</Text>
+                            <Text style={{ fontSize: 12, color: theme.onSurfaceVariant, marginTop: 2 }}>{result.assistId}</Text>
+                          </View>
+                          {result.verified ? (
+                            <Text style={{ fontSize: 14, color: theme.primary }}>✓</Text>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ))
+                  )}
+                </View>
+              )}
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -7391,6 +8909,7 @@ type FieldProps = {
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
   keyboardType?: "default" | "email-address" | "phone-pad";
   label: string;
+  onBlur?: () => void;
   onChangeText: (value: string) => void;
   placeholder?: string;
   secureTextEntry?: boolean;
@@ -7407,6 +8926,7 @@ function Field(props: FieldProps) {
         <TextInput
           autoCapitalize={props.autoCapitalize}
           keyboardType={props.keyboardType}
+          onBlur={props.onBlur}
           onChangeText={props.onChangeText}
           placeholder={props.placeholder}
           placeholderTextColor={theme.outline}
@@ -7423,6 +8943,7 @@ function Field(props: FieldProps) {
       <View style={styles.passwordFieldRow}>
         <TextInput
           autoCapitalize="none"
+          onBlur={props.onBlur}
           onChangeText={props.onChangeText}
           placeholder={props.placeholder}
           placeholderTextColor={theme.outline}
@@ -7955,13 +9476,23 @@ async function castCooperativeProposalVote(accessToken: string, proposalId: stri
 async function proposeP2PAgreement(
   accessToken: string,
   body: {
+    agreementType?: P2PAgreementType;
     borrowerEmail?: string;
     borrowerName?: string;
+    /** Per-period amount for scheduled types; the whole sum for one-off types. */
     principalAmount: number;
+    interestEnabled?: boolean;
     interestAmount?: number;
+    /** Property address, goods, scope of work or role — depends on the type. */
+    subjectReference?: string;
+    depositAmount?: number;
+    scheduleFrequency?: P2PScheduleFrequency;
+    periodCount?: number;
+    startAt?: string;
     purpose?: string;
     governingLawCountry?: string;
-    dueAt: string;
+    /** Omitted for scheduled types — the API derives it from the last period. */
+    dueAt?: string;
     borrowerPhone?: string;
     borrowerWhatsappOptIn?: boolean;
   }
@@ -7975,6 +9506,11 @@ async function proposeP2PAgreement(
 
 async function listMyP2PAgreements(accessToken: string) {
   return apiRequest<P2PAgreementsMineListResponse>("/p2p-agreements/mine", { accessToken });
+}
+
+/** The list payload carries no schedule; only the detail endpoint returns one. */
+async function getP2PAgreementDetail(accessToken: string, agreementId: string) {
+  return apiRequest<P2PAgreementDetailResponse>(`/p2p-agreements/${agreementId}`, { accessToken });
 }
 
 async function listMyTradeCreditAgreements(accessToken: string) {
@@ -7994,6 +9530,14 @@ async function listCustomers(accessToken: string) {
 
 async function listBusinessCatalog(accessToken: string) {
   return apiRequest<BusinessCatalogListResponse>("/business-catalog", { accessToken });
+}
+
+async function importBusinessCatalog(accessToken: string, csv: string) {
+  return apiRequest<CatalogImportResponse>("/business-catalog/import", {
+    accessToken,
+    method: "POST",
+    body: JSON.stringify({ csv })
+  });
 }
 
 type RecordDocumentPayload = {
@@ -8025,7 +9569,7 @@ async function getBusinessProfile(accessToken: string) {
 
 async function updateBusinessProfile(
   accessToken: string,
-  input: { businessName?: string; cacNumber?: string; address?: string }
+  input: { businessName?: string; cacNumber?: string; address?: string; logo?: string }
 ) {
   return apiRequest<BusinessProfileResponse>("/business-profile/me", {
     accessToken,
@@ -8119,11 +9663,34 @@ async function cancelP2PAgreement(accessToken: string, agreementId: string) {
   });
 }
 
-async function repayP2PAgreement(accessToken: string, agreementId: string, amount: number) {
-  return apiRequest<P2PAgreementActionResponse>(`/p2p-agreements/${agreementId}/repay`, {
+type MakeP2PPaymentResult = P2PAgreementActionResponse & {
+  repayment?: P2PRepaymentSummary;
+  shareToken?: string | null;
+};
+
+async function repayP2PAgreement(
+  accessToken: string,
+  agreementId: string,
+  input: { amount: number; method?: P2PPaymentMethod; payerReference?: string }
+) {
+  return apiRequest<MakeP2PPaymentResult>(`/p2p-agreements/${agreementId}/repay`, {
     accessToken,
     method: "POST",
-    body: JSON.stringify({ amount, idempotencyKey: `mobile-p2p-repay-${Date.now()}` })
+    body: JSON.stringify({ ...input, idempotencyKey: `mobile-p2p-repay-${Date.now()}` })
+  });
+}
+
+async function confirmP2PRepayment(accessToken: string, repaymentId: string) {
+  return apiRequest<MakeP2PPaymentResult>(`/p2p-agreements/repayments/${repaymentId}/confirm`, {
+    accessToken,
+    method: "POST"
+  });
+}
+
+async function disputeP2PRepayment(accessToken: string, repaymentId: string) {
+  return apiRequest<MakeP2PPaymentResult>(`/p2p-agreements/repayments/${repaymentId}/dispute`, {
+    accessToken,
+    method: "POST"
   });
 }
 
@@ -8267,6 +9834,14 @@ async function getMyAssistScore(accessToken: string) {
   return apiRequest<AssistScoreResponse>("/users/me/assist-score", { accessToken });
 }
 
+async function searchTrustProfiles(accessToken: string, query: string) {
+  return apiRequest<TrustSearchResponse>(`/trust/search?q=${encodeURIComponent(query)}`, { accessToken });
+}
+
+async function getPublicTrustProfile(accessToken: string | undefined, handle: string) {
+  return apiRequest<PublicTrustProfileResponse>(`/trust/profile/${encodeURIComponent(handle)}`, { accessToken });
+}
+
 async function getNotifications(accessToken: string) {
   return apiRequest<NotificationsListResponse>("/notifications", { accessToken });
 }
@@ -8399,11 +9974,11 @@ async function apiRequest<T>(
   const payload = (await response.json()) as ApiEnvelope<T>;
 
   if (!response.ok || payload.error) {
-    throw new Error(payload.error?.message ?? "The Assist NG API request failed.");
+    throw new Error(payload.error?.message ?? "The Assist API request failed.");
   }
 
   if (!payload.data) {
-    throw new Error("The Assist NG API returned an empty response.");
+    throw new Error("The Assist API returned an empty response.");
   }
 
   return payload.data;
@@ -8515,6 +10090,76 @@ const styles = StyleSheet.create({
     color: theme.primary,
     fontSize: 12,
     fontWeight: "800"
+  },
+  authCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 20,
+    gap: 24,
+    marginBottom: 16,
+    marginHorizontal: 0,
+    padding: 28,
+    shadowColor: "#001c64",
+    shadowOpacity: 0.08,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 2
+  },
+  authCardHeader: {
+    gap: 8,
+    marginBottom: 4
+  },
+  authCardTitle: {
+    color: theme.onSurface,
+    fontSize: 28,
+    fontWeight: "900",
+    letterSpacing: -0.5,
+    lineHeight: 32
+  },
+  authCardSubtitle: {
+    color: theme.onSurfaceVariant,
+    fontSize: 15,
+    fontWeight: "500",
+    lineHeight: 20
+  },
+  authCardFields: {
+    gap: 16
+  },
+  authPrimaryButton: {
+    marginVertical: 8
+  },
+  authDivider: {
+    backgroundColor: theme.outlineVariant,
+    height: 1,
+    marginVertical: 8
+  },
+  authFooterContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12
+  },
+  authFooterLinkModern: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 4
+  },
+  authFooterTextLink: {
+    color: theme.primary,
+    fontSize: 14,
+    fontWeight: "700",
+    textAlign: "center"
+  },
+  authHeaderMinimal: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 32,
+    paddingTop: 12,
+    paddingBottom: 8
+  },
+  authLogoText: {
+    color: theme.primary,
+    fontSize: 24,
+    fontWeight: "900",
+    letterSpacing: -0.5
   },
   mobileIntroBanner: {
     backgroundColor: theme.surfaceContainerLowest,
@@ -9187,6 +10832,18 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 14
   },
+  paidProgressTrack: {
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 3,
+    height: 6,
+    marginBottom: 4,
+    overflow: "hidden"
+  },
+  paidProgressFill: {
+    backgroundColor: theme.primary,
+    borderRadius: 3,
+    height: "100%"
+  },
   lendingCardMetaLabel: {
     color: theme.onSurfaceVariant,
     fontSize: 10,
@@ -9198,6 +10855,13 @@ const styles = StyleSheet.create({
     color: theme.onSurface,
     fontSize: 13,
     fontWeight: "700"
+  },
+  depositNote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 14,
+    marginTop: -4
   },
   lendingCardProgressRow: {
     flexDirection: "row",
@@ -9238,6 +10902,311 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     marginTop: 12
+  },
+
+  // ----- Multi-type agreements: type picker, schedule, disclosure -----
+  // A tenancy and a loan share one list now, so the type must read at a glance.
+  agreementTypeChip: {
+    alignItems: "center",
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4
+  },
+  agreementTypeChipIcon: {
+    color: theme.onPrimaryContainer,
+    fontSize: 11
+  },
+  agreementTypeChipText: {
+    color: theme.onPrimaryContainer,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.4
+  },
+  agreementRoleLine: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 8
+  },
+  agreementScheduleSummary: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 2
+  },
+  agreementTypeList: {
+    gap: 10
+  },
+  agreementTypeOption: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    padding: 14
+  },
+  agreementTypeOptionIcon: {
+    alignItems: "center",
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 12,
+    height: 40,
+    justifyContent: "center",
+    width: 40
+  },
+  agreementTypeOptionIconText: {
+    color: theme.onPrimaryContainer,
+    fontSize: 17,
+    fontWeight: "800"
+  },
+  agreementTypeOptionLabel: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "800"
+  },
+  agreementTypeOptionTagline: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginTop: 2
+  },
+  agreementTypeOptionChevron: {
+    color: theme.onSurfaceVariant,
+    fontSize: 20
+  },
+  agreementTypeSwitch: {
+    alignSelf: "flex-start",
+    borderColor: theme.outlineVariant,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  agreementTypeSwitchText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  agreementFieldHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 4
+  },
+  agreementSegmentedLabel: {
+    color: theme.onSurface,
+    fontSize: 12,
+    fontWeight: "800",
+    marginBottom: 6
+  },
+  // Payment-method picker: radio rows for wallet vs paid-outside-Assist.
+  payMethodOption: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 10,
+    padding: 12
+  },
+  payMethodOptionActive: {
+    backgroundColor: theme.primaryContainer,
+    borderColor: theme.primary
+  },
+  payMethodRadio: {
+    borderColor: theme.outline,
+    borderRadius: 9,
+    borderWidth: 2,
+    height: 18,
+    width: 18
+  },
+  payMethodRadioOn: {
+    backgroundColor: theme.primary,
+    borderColor: theme.primary
+  },
+  payMethodLabel: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600"
+  },
+  confirmPaymentBlock: {
+    backgroundColor: theme.warningContainer,
+    borderRadius: 12,
+    gap: 4,
+    marginTop: 12,
+    padding: 14
+  },
+  confirmPaymentTitle: {
+    color: theme.onWarningContainer,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  confirmPaymentMeta: {
+    color: theme.onWarningContainer,
+    fontSize: 12,
+    marginBottom: 6
+  },
+  receiptBadge: {
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    color: theme.onPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+    overflow: "hidden",
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  receiptNumber: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  receiptAmountBox: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 2,
+    marginTop: 10,
+    padding: 16
+  },
+  receiptAmountValue: {
+    color: theme.onSurface,
+    fontSize: 28,
+    fontWeight: "800"
+  },
+  // 2-3 cadence choices read better as visible segments than a picker you must
+  // open to see what's inside.
+  agreementSegmented: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 4,
+    padding: 4
+  },
+  agreementSegment: {
+    alignItems: "center",
+    borderRadius: 9,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 36
+  },
+  agreementSegmentActive: {
+    backgroundColor: theme.primary
+  },
+  agreementSegmentText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12.5,
+    fontWeight: "700"
+  },
+  agreementSegmentTextActive: {
+    color: theme.onPrimary
+  },
+  agreementDisclosure: {
+    alignItems: "center",
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderStyle: "dashed",
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  agreementDisclosureText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  agreementDisclosurePanel: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 10,
+    marginTop: 10,
+    padding: 14
+  },
+  agreementSummaryStrip: {
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 12,
+    flexDirection: "row",
+    gap: 14,
+    marginTop: 14,
+    padding: 14
+  },
+  agreementSummaryLabel: {
+    color: theme.onPrimaryContainer,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    opacity: 0.75
+  },
+  agreementSummaryValue: {
+    color: theme.onPrimaryContainer,
+    fontSize: 14,
+    fontWeight: "800",
+    marginTop: 2
+  },
+  agreementFootNote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 12
+  },
+  agreementAcceptNote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 14
+  },
+  // Per-period rows: "year 2 paid on the anniversary" is the tenant trust
+  // signal, and it only exists if each period is shown settled on its own.
+  agreementScheduleBlock: {
+    borderTopColor: theme.outlineVariant,
+    borderTopWidth: 1,
+    marginTop: 16,
+    paddingTop: 14
+  },
+  agreementScheduleHeading: {
+    color: theme.onSurface,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    marginBottom: 10
+  },
+  agreementScheduleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    paddingVertical: 8
+  },
+  agreementScheduleDot: {
+    borderRadius: 5,
+    height: 10,
+    width: 10
+  },
+  agreementScheduleRowTitle: {
+    color: theme.onSurface,
+    fontSize: 13,
+    fontWeight: "700"
+  },
+  agreementScheduleRowMeta: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11.5,
+    marginTop: 1
+  },
+  agreementScheduleStatus: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    letterSpacing: 0.4
   },
   lendingActionPrimary: {
     alignItems: "center",
@@ -9460,6 +11429,80 @@ const styles = StyleSheet.create({
     color: theme.onWarningContainer,
     fontSize: 15,
     fontWeight: "900"
+  },
+  // Centered, z-indexed success overlay (SuccessModal).
+  successOverlay: {
+    alignItems: "center",
+    backgroundColor: "rgba(11,31,51,0.5)",
+    flex: 1,
+    justifyContent: "center",
+    padding: 24
+  },
+  successCard: {
+    alignItems: "center",
+    backgroundColor: theme.surfaceContainerLowest,
+    borderRadius: 22,
+    gap: 8,
+    padding: 24,
+    width: "100%"
+  },
+  successMark: {
+    alignItems: "center",
+    backgroundColor: theme.successContainer,
+    borderRadius: 28,
+    height: 56,
+    justifyContent: "center",
+    marginBottom: 4,
+    width: 56
+  },
+  successMarkText: {
+    color: theme.onSuccessContainer,
+    fontSize: 26,
+    fontWeight: "900"
+  },
+  successKicker: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    textTransform: "uppercase"
+  },
+  successTitle: {
+    color: theme.onSurface,
+    fontSize: 19,
+    fontWeight: "900",
+    textAlign: "center"
+  },
+  successBody: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginBottom: 8,
+    textAlign: "center"
+  },
+  successButton: {
+    alignItems: "center",
+    backgroundColor: theme.primary,
+    borderRadius: 999,
+    marginTop: 8,
+    paddingVertical: 13,
+    width: "100%"
+  },
+  successButtonText: {
+    color: theme.onPrimary,
+    fontSize: 14,
+    fontWeight: "800"
+  },
+  successButtonGhost: {
+    alignItems: "center",
+    marginTop: 8,
+    paddingVertical: 11,
+    width: "100%"
+  },
+  successButtonGhostText: {
+    color: theme.onSurfaceVariant,
+    fontSize: 14,
+    fontWeight: "700"
   },
   tradeSuccessMobileCard: {
     alignItems: "center",
@@ -10127,6 +12170,40 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 8
   },
+  catalogHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginBottom: 8
+  },
+  catalogSuggestions: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 10,
+    marginTop: -2,
+    overflow: "hidden"
+  },
+  catalogSuggestionRow: {
+    alignItems: "center",
+    borderBottomColor: theme.outlineVariant,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10
+  },
+  catalogSuggestionName: {
+    color: theme.onSurface,
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600"
+  },
+  catalogSuggestionPrice: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12.5,
+    marginLeft: 10
+  },
   invoiceAmountInput: {
     width: 110
   },
@@ -10404,6 +12481,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800"
   },
+  groupReqHint: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    marginBottom: 8,
+    marginTop: 2
+  },
   groupReqChipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -10419,6 +12502,9 @@ const styles = StyleSheet.create({
   },
   groupReqChipDone: {
     backgroundColor: theme.successContainer
+  },
+  groupReqChipNeutral: {
+    backgroundColor: theme.surfaceContainerHigh
   },
   groupReqChipText: {
     fontSize: 12,
@@ -11030,6 +13116,53 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 2
   },
+  shareProfileCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 8
+  },
+  shareCardLabel: {
+    fontSize: 11,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    color: theme.onSurfaceVariant,
+    marginBottom: 4
+  },
+  shareCardId: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: theme.onSurface,
+    fontFamily: "monospace",
+    marginBottom: 6,
+    letterSpacing: 0.08
+  },
+  shareCardHint: {
+    fontSize: 12,
+    color: theme.onSurfaceVariant,
+    lineHeight: 16
+  },
+  accordionTrigger: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 0,
+    marginBottom: 8
+  },
+  accordionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: theme.onSurface
+  },
+  accordionChevron: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: theme.onSurfaceVariant
+  },
   governanceProposal: {
     borderColor: theme.outlineVariant,
     borderRadius: 8,
@@ -11192,6 +13325,122 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     gap: 14
+  },
+  commitmentCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    gap: 8
+  },
+  commitmentHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10
+  },
+  commitmentHeading: {
+    color: theme.onSurface,
+    fontSize: 15,
+    fontWeight: "900",
+    flexShrink: 1
+  },
+  commitmentBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4
+  },
+  commitmentBadgeText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "900"
+  },
+  commitmentBody: {
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  commitmentFootnote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    lineHeight: 17
+  },
+  recoCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    gap: 10
+  },
+  recoNote: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: -2
+  },
+  recoRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10
+  },
+  recoDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    marginTop: 6
+  },
+  recoText: {
+    flex: 1,
+    color: theme.onSurface,
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 19
+  },
+  improveCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    gap: 14
+  },
+  improveRow: {
+    gap: 6
+  },
+  improveRowHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10
+  },
+  improveTitle: {
+    flex: 1,
+    color: theme.onSurface,
+    fontSize: 14.5,
+    fontWeight: "800"
+  },
+  improvePointsBadge: {
+    backgroundColor: theme.primaryContainer,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3
+  },
+  improvePointsText: {
+    color: theme.primary,
+    fontSize: 13,
+    fontWeight: "800"
+  },
+  improveReason: {
+    color: theme.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 18
+  },
+  improveEffort: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
   },
   breakdownHeading: {
     color: theme.onSurface,
@@ -11534,6 +13783,43 @@ const styles = StyleSheet.create({
     gap: 14,
     marginTop: 8
   },
+  wsTabBar: {
+    backgroundColor: theme.surface,
+    borderColor: theme.outlineVariant,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 4
+  },
+  wsTabBarContent: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 4
+  },
+  wsTab: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    position: "relative"
+  },
+  wsTabActive: { backgroundColor: theme.primary },
+  wsTabText: { color: theme.onSurfaceVariant, fontSize: 12.5, fontWeight: "800" },
+  wsTabTextActive: { color: theme.onPrimary },
+  wsTabBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    backgroundColor: theme.outlineVariant,
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  wsTabBadgeActive: { backgroundColor: "rgba(255,255,255,0.28)" },
+  wsTabBadgeText: { color: theme.onSurfaceVariant, fontSize: 10, fontWeight: "800" },
+  wsTabBadgeTextActive: { color: theme.onPrimary },
   workspaceSection: {
     backgroundColor: theme.surfaceContainerLow,
     borderColor: theme.outlineVariant,
@@ -12004,6 +14290,89 @@ const styles = StyleSheet.create({
   groupButtonActive: {
     borderColor: theme.secondary,
     backgroundColor: theme.secondaryContainer
+  },
+  // Clean group card, matching web (no highlight background, left status stripe).
+  groupCard: {
+    backgroundColor: theme.surfaceContainerLowest,
+    borderColor: theme.outlineVariant,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    marginBottom: 12,
+    overflow: "hidden"
+  },
+  groupCardStripe: {
+    width: 5
+  },
+  groupCardBody: {
+    flex: 1,
+    padding: 16
+  },
+  groupCardStatusRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8
+  },
+  groupCardStatus: {
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.5
+  },
+  groupCardFrequency: {
+    color: theme.onSurfaceVariant,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.4
+  },
+  groupCardName: {
+    color: theme.onSurface,
+    fontSize: 18,
+    fontWeight: "900",
+    marginBottom: 12
+  },
+  groupCardEyebrow: {
+    color: theme.onSurfaceVariant,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.6
+  },
+  groupCardAmountRow: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 14,
+    marginTop: 2
+  },
+  groupCardAmount: {
+    color: theme.onSurface,
+    fontSize: 22,
+    fontWeight: "900"
+  },
+  groupCardPer: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12
+  },
+  groupCardMembersRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 6
+  },
+  groupCardMembersLabel: {
+    color: theme.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "700"
+  },
+  groupCardTrack: {
+    backgroundColor: theme.surfaceContainerHigh,
+    borderRadius: 3,
+    height: 6,
+    overflow: "hidden"
+  },
+  groupCardFill: {
+    backgroundColor: theme.primary,
+    borderRadius: 3,
+    height: "100%"
   },
   groupMarketCard: {
     backgroundColor: theme.surfaceContainerLowest,

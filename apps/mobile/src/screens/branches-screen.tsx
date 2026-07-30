@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { theme } from "../theme";
 
 export type MobileBranch = {
@@ -99,6 +99,10 @@ export function BranchesScreen({
   onApprove: (agreementId: string) => void;
   onReject: (agreementId: string) => void;
 }) {
+  type Tab = "overview" | "branches" | "staff" | "activity";
+  const [tab, setTab] = useState<Tab>("overview");
+  const [expandedBranch, setExpandedBranch] = useState<string | null>(null);
+  const [showBranchForm, setShowBranchForm] = useState(false);
   const [branchName, setBranchName] = useState("");
   const [branchLimit, setBranchLimit] = useState("");
   const [limitEdits, setLimitEdits] = useState<Record<string, string>>({});
@@ -109,6 +113,32 @@ export function BranchesScreen({
 
   const activeStaffBranchId = staffBranchId ?? branches[0]?.id ?? "";
   const limitValue = (b: MobileBranch) => limitEdits[b.id] ?? (b.creditLimit == null ? "" : String(b.creditLimit));
+
+  const leaderboard = report
+    ? [...report.branches]
+        .map((b) => ({ name: b.branchName, volume: b.salesTotal + b.creditIssuedAmount, overdue: b.creditOverdue }))
+        .sort((a, b) => b.volume - a.volume)
+    : [];
+
+  // Only the two numbers an owner scans a branch for; the rest fold behind a tap.
+  const headlineMetrics = (b: MobileBranchReport) => [
+    { label: "Outstanding", value: naira(b.creditOutstanding), alert: false },
+    { label: "Overdue", value: naira(b.creditOverdue), alert: b.creditOverdue > 0 }
+  ];
+  const detailMetrics = (b: MobileBranchReport) => [
+    ["Customers", String(b.customers)],
+    ["Staff", String(b.staff)],
+    ["Sales issued", naira(b.salesTotal)],
+    ["Invoices outstanding", naira(b.invoicesOutstanding)],
+    ["Credit issued", `${b.creditIssuedCount} · ${naira(b.creditIssuedAmount)}`]
+  ] as const;
+
+  const tabs: { id: Tab; label: string; badge?: number }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "branches", label: "Branches", badge: report?.branches.length },
+    ...(canManage ? [{ id: "staff" as Tab, label: "Staff", badge: staff.length }] : []),
+    { id: "activity", label: "Activity" }
+  ];
 
   return (
     <View>
@@ -126,39 +156,15 @@ export function BranchesScreen({
         </View>
       ) : null}
 
-      {report && canManage ? (
-        <View style={styles.totalsCard}>
-          <Text style={styles.totalsEyebrow}>ALL BRANCHES · CUMULATIVE</Text>
-          <View style={styles.totalsGrid}>
-            <View style={styles.totalCell}><Text style={styles.totalLabel}>Branches</Text><Text style={styles.totalValue}>{report.branches.length}</Text></View>
-            <View style={styles.totalCell}><Text style={styles.totalLabel}>Customers</Text><Text style={styles.totalValue}>{report.totals.customers}</Text></View>
-            <View style={styles.totalCell}><Text style={styles.totalLabel}>Staff</Text><Text style={styles.totalValue}>{report.totals.staff}</Text></View>
-            <View style={styles.totalCell}><Text style={styles.totalLabel}>Outstanding</Text><Text style={styles.totalValue}>{naira(report.totals.creditOutstanding)}</Text></View>
-          </View>
-        </View>
-      ) : null}
-
-      {canManage && report && report.branches.length > 1 ? (
-        <>
-          <Text style={styles.sectionTitle}>Branch leaderboard</Text>
-          {[...report.branches]
-            .map((b) => ({ name: b.branchName, volume: b.salesTotal + b.creditIssuedAmount }))
-            .sort((a, b) => b.volume - a.volume)
-            .map((b, i) => (
-              <View key={b.name + i} style={styles.boardRow}>
-                <Text style={styles.boardRank}>{["🥇", "🥈", "🥉"][i] ?? `#${i + 1}`}</Text>
-                <Text style={styles.boardName}>{b.name}</Text>
-                <Text style={styles.boardVolume}>{naira(b.volume)}</Text>
-              </View>
-            ))}
-        </>
-      ) : null}
-
+      {/* Approvals jump the tabs: staff can't issue this credit until the owner
+          acts, so it's the one thing that shouldn't hide behind a tap. */}
       {canManage && approvals.length > 0 ? (
-        <>
-          <Text style={styles.sectionTitle}>Awaiting your approval</Text>
+        <View style={styles.approvalBanner}>
+          <Text style={styles.approvalBannerTitle}>
+            {approvals.length} credit request{approvals.length === 1 ? "" : "s"} awaiting you
+          </Text>
           {approvals.map((a) => (
-            <View key={a.id} style={styles.card}>
+            <View key={a.id} style={styles.approvalRow}>
               <Text style={styles.approvalTitle}>{naira(a.creditAmount)} · {a.buyerName}</Text>
               <Text style={styles.staffMeta}>{a.goodsDescription} · due {new Date(a.dueAt).toLocaleDateString()}</Text>
               <View style={styles.choiceRow}>
@@ -171,69 +177,160 @@ export function BranchesScreen({
               </View>
             </View>
           ))}
+        </View>
+      ) : null}
+
+      {/* Tab bar — one screen per concern instead of one long scroll. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar} contentContainerStyle={styles.tabBarContent}>
+        {tabs.map((t) => (
+          <Pressable key={t.id} onPress={() => setTab(t.id)} style={[styles.tabButton, tab === t.id && styles.tabButtonActive]}>
+            <Text style={[styles.tabButtonText, tab === t.id && styles.tabButtonTextActive]}>{t.label}</Text>
+            {t.badge != null ? (
+              <View style={[styles.tabBadge, tab === t.id && styles.tabBadgeActive]}>
+                <Text style={[styles.tabBadgeText, tab === t.id && styles.tabBadgeTextActive]}>{t.badge}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      {tab === "overview" ? (
+        <>
+          {report && canManage ? (
+            <View style={styles.totalsCard}>
+              <Text style={styles.totalsEyebrow}>ALL BRANCHES · CUMULATIVE</Text>
+              <View style={styles.totalsGrid}>
+                <View style={styles.totalCell}><Text style={styles.totalLabel}>Branches</Text><Text style={styles.totalValue}>{report.branches.length}</Text></View>
+                <View style={styles.totalCell}><Text style={styles.totalLabel}>Customers</Text><Text style={styles.totalValue}>{report.totals.customers}</Text></View>
+                <View style={styles.totalCell}><Text style={styles.totalLabel}>Staff</Text><Text style={styles.totalValue}>{report.totals.staff}</Text></View>
+                <View style={styles.totalCell}><Text style={styles.totalLabel}>Outstanding</Text><Text style={styles.totalValue}>{naira(report.totals.creditOutstanding)}</Text></View>
+                <View style={styles.totalCell}><Text style={styles.totalLabel}>Overdue</Text><Text style={styles.totalValue}>{naira(report.totals.creditOverdue)}</Text></View>
+              </View>
+            </View>
+          ) : null}
+
+          {canManage && leaderboard.length > 1 ? (
+            <>
+              <Text style={styles.sectionTitle}>Branch leaderboard</Text>
+              {leaderboard.map((b, i) => (
+                <View key={b.name + i} style={styles.boardRow}>
+                  <Text style={styles.boardRank}>{["🥇", "🥈", "🥉"][i] ?? `#${i + 1}`}</Text>
+                  <View style={styles.boardNameCol}>
+                    <Text numberOfLines={1} style={styles.boardName}>{b.name}</Text>
+                    {b.overdue > 0 ? <Text style={styles.boardFlag}>{naira(b.overdue)} overdue</Text> : null}
+                  </View>
+                  <Text style={styles.boardVolume}>{naira(b.volume)}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
+
+          {!canManage && report
+            ? report.branches.map((branch) => (
+                <View key={branch.branchId} style={styles.branchCard}>
+                  <View style={styles.branchHead}>
+                    <Text style={styles.branchName}>{branch.branchName}</Text>
+                    {branch.isPrimary ? <View style={styles.pill}><Text style={styles.pillText}>MAIN</Text></View> : null}
+                  </View>
+                  {[...headlineMetrics(branch).map((m) => [m.label, m.value] as const), ...detailMetrics(branch)].map(([label, value]) => (
+                    <View key={label} style={styles.metricRow}>
+                      <Text style={styles.metricLabel}>{label}</Text>
+                      <Text style={styles.metricValue}>{value}</Text>
+                    </View>
+                  ))}
+                </View>
+              ))
+            : null}
         </>
       ) : null}
 
-      {report?.branches.map((branch) => (
-        <View key={branch.branchId} style={styles.branchCard}>
-          <View style={styles.branchHead}>
-            <Text style={styles.branchName}>{branch.branchName}</Text>
-            {branch.isPrimary ? <View style={styles.pill}><Text style={styles.pillText}>MAIN</Text></View> : null}
-          </View>
-          {[
-            ["Customers", String(branch.customers)],
-            ["Staff", String(branch.staff)],
-            ["Sales issued", naira(branch.salesTotal)],
-            ["Credit issued", `${branch.creditIssuedCount} · ${naira(branch.creditIssuedAmount)}`],
-            ["Credit outstanding", naira(branch.creditOutstanding)],
-            ["Overdue", naira(branch.creditOverdue)]
-          ].map(([label, value]) => (
-            <View key={label} style={styles.metricRow}>
-              <Text style={styles.metricLabel}>{label}</Text>
-              <Text style={styles.metricValue}>{value}</Text>
-            </View>
-          ))}
-        </View>
-      ))}
-
-      {canManage ? (
+      {tab === "branches" ? (
         <>
-          <Text style={styles.sectionTitle}>Branch credit limits</Text>
-          {branches.map((branch) => (
-            <View key={branch.id} style={styles.limitRow}>
-              <Text style={styles.limitName}>{branch.name}</Text>
-              <TextInput
-                style={styles.limitInput}
-                keyboardType="phone-pad"
-                placeholder="No limit"
-                placeholderTextColor={theme.outline}
-                value={limitValue(branch)}
-                onChangeText={(v) => setLimitEdits({ ...limitEdits, [branch.id]: v })}
-              />
-              <Pressable disabled={isSubmitting} onPress={() => onSaveLimit(branch.id, limitValue(branch))} style={styles.saveBtn}>
-                <Text style={styles.saveBtnText}>Save</Text>
+          {report?.branches.map((branch) => {
+            const open = expandedBranch === branch.branchId;
+            const settings = branches.find((b) => b.id === branch.branchId);
+            return (
+              <View key={branch.branchId} style={[styles.accordionItem, open && styles.accordionItemOpen]}>
+                <Pressable onPress={() => setExpandedBranch(open ? null : branch.branchId)} style={styles.accordionHead}>
+                  <View style={styles.accordionTitleRow}>
+                    <Text numberOfLines={1} style={styles.accordionName}>{branch.branchName}</Text>
+                    {branch.isPrimary ? <View style={styles.pill}><Text style={styles.pillText}>MAIN</Text></View> : null}
+                    <Text style={styles.accordionChevron}>{open ? "▴" : "▾"}</Text>
+                  </View>
+                  <View style={styles.accordionStats}>
+                    {headlineMetrics(branch).map((m) => (
+                      <View key={m.label} style={styles.accordionStat}>
+                        <Text style={styles.accordionStatLabel}>{m.label.toUpperCase()}</Text>
+                        <Text style={[styles.accordionStatValue, m.alert && styles.accordionStatAlert]}>{m.value}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </Pressable>
+                {open ? (
+                  <View style={styles.accordionPanel}>
+                    {detailMetrics(branch).map(([label, value]) => (
+                      <View key={label} style={styles.metricRow}>
+                        <Text style={styles.metricLabel}>{label}</Text>
+                        <Text style={styles.metricValue}>{value}</Text>
+                      </View>
+                    ))}
+                    {canManage && settings ? (
+                      <View style={styles.limitRow}>
+                        <Text style={styles.limitName}>Staff credit limit</Text>
+                        <TextInput
+                          style={styles.limitInput}
+                          keyboardType="phone-pad"
+                          placeholder="No limit"
+                          placeholderTextColor={theme.outline}
+                          value={limitValue(settings)}
+                          onChangeText={(v) => setLimitEdits({ ...limitEdits, [settings.id]: v })}
+                        />
+                        <Pressable disabled={isSubmitting} onPress={() => onSaveLimit(settings.id, limitValue(settings))} style={styles.saveBtn}>
+                          <Text style={styles.saveBtnText}>Save</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+
+          {canManage ? (
+            !showBranchForm ? (
+              <Pressable onPress={() => setShowBranchForm(true)} style={styles.secondaryButton}>
+                <Text style={styles.secondaryButtonText}>+ Add a branch</Text>
               </Pressable>
-            </View>
-          ))}
+            ) : (
+              <View style={styles.card}>
+                <Text style={styles.formHeading}>New branch</Text>
+                <TextInput style={styles.input} placeholder="Branch name (e.g. Surulere)" placeholderTextColor={theme.outline} value={branchName} onChangeText={setBranchName} />
+                <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Credit limit (NGN, optional)" placeholderTextColor={theme.outline} value={branchLimit} onChangeText={setBranchLimit} />
+                <View style={styles.choiceRow}>
+                  <Pressable onPress={() => setShowBranchForm(false)} style={[styles.secondaryButton, { flex: 1, marginBottom: 0 }]}>
+                    <Text style={styles.secondaryButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={isSubmitting || branchName.trim().length < 2}
+                    onPress={() => {
+                      onCreateBranch({ name: branchName, code: "", creditLimit: branchLimit });
+                      setBranchName("");
+                      setBranchLimit("");
+                      setShowBranchForm(false);
+                    }}
+                    style={[styles.primaryButton, { flex: 1, marginTop: 0 }, (isSubmitting || branchName.trim().length < 2) && styles.disabled]}
+                  >
+                    <Text style={styles.primaryButtonText}>Add branch</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )
+          ) : null}
+        </>
+      ) : null}
 
-          <Text style={styles.sectionTitle}>Add a branch</Text>
-          <View style={styles.card}>
-            <TextInput style={styles.input} placeholder="Branch name (e.g. Surulere)" placeholderTextColor={theme.outline} value={branchName} onChangeText={setBranchName} />
-            <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Credit limit (NGN, optional)" placeholderTextColor={theme.outline} value={branchLimit} onChangeText={setBranchLimit} />
-            <Pressable
-              disabled={isSubmitting || branchName.trim().length < 2}
-              onPress={() => {
-                onCreateBranch({ name: branchName, code: "", creditLimit: branchLimit });
-                setBranchName("");
-                setBranchLimit("");
-              }}
-              style={[styles.primaryButton, (isSubmitting || branchName.trim().length < 2) && styles.disabled]}
-            >
-              <Text style={styles.primaryButtonText}>Add branch</Text>
-            </Pressable>
-          </View>
-
-          <Text style={styles.sectionTitle}>Staff</Text>
+      {tab === "staff" && canManage ? (
+        <>
           {staff.length === 0 ? (
             <Text style={styles.empty}>No staff yet. Add someone to run a branch.</Text>
           ) : (
@@ -256,10 +353,11 @@ export function BranchesScreen({
 
           {!showStaffForm ? (
             <Pressable onPress={() => setShowStaffForm(true)} style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>Add staff login</Text>
+              <Text style={styles.secondaryButtonText}>+ Add staff login</Text>
             </Pressable>
           ) : (
             <View style={styles.card}>
+              <Text style={styles.formHeading}>New staff login</Text>
               <TextInput style={styles.input} placeholder="First name" placeholderTextColor={theme.outline} value={staffForm.firstName} onChangeText={(v) => setStaffForm({ ...staffForm, firstName: v })} />
               <TextInput style={styles.input} placeholder="Last name" placeholderTextColor={theme.outline} value={staffForm.lastName} onChangeText={(v) => setStaffForm({ ...staffForm, lastName: v })} />
               <TextInput style={styles.input} keyboardType="phone-pad" placeholder="Contact phone (optional)" placeholderTextColor={theme.outline} value={staffForm.contactPhone} onChangeText={(v) => setStaffForm({ ...staffForm, contactPhone: v })} />
@@ -282,26 +380,32 @@ export function BranchesScreen({
                 ))}
               </View>
 
-              <Pressable
-                disabled={isSubmitting || staffForm.password.length < 8 || !activeStaffBranchId}
-                onPress={() => {
-                  onCreateStaff({ ...staffForm, branchId: activeStaffBranchId, role: staffRole });
-                  setStaffForm({ firstName: "", lastName: "", contactPhone: "", password: "" });
-                  setShowStaffForm(false);
-                }}
-                style={[styles.primaryButton, (isSubmitting || staffForm.password.length < 8) && styles.disabled]}
-              >
-                <Text style={styles.primaryButtonText}>Create staff login</Text>
-              </Pressable>
+              <View style={styles.choiceRow}>
+                <Pressable onPress={() => setShowStaffForm(false)} style={[styles.secondaryButton, { flex: 1, marginBottom: 0 }]}>
+                  <Text style={styles.secondaryButtonText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  disabled={isSubmitting || staffForm.password.length < 8 || !activeStaffBranchId}
+                  onPress={() => {
+                    onCreateStaff({ ...staffForm, branchId: activeStaffBranchId, role: staffRole });
+                    setStaffForm({ firstName: "", lastName: "", contactPhone: "", password: "" });
+                    setShowStaffForm(false);
+                  }}
+                  style={[styles.primaryButton, { flex: 1, marginTop: 0 }, (isSubmitting || staffForm.password.length < 8) && styles.disabled]}
+                >
+                  <Text style={styles.primaryButtonText}>Create login</Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </>
       ) : null}
 
-      {activity.length > 0 ? (
-        <>
-          <Text style={styles.sectionTitle}>Recent activity</Text>
-          {activity.map((event) => (
+      {tab === "activity" ? (
+        activity.length === 0 ? (
+          <Text style={styles.empty}>No activity yet. Sales, invoices and credit decisions will show here.</Text>
+        ) : (
+          activity.map((event) => (
             <View key={event.id} style={styles.activityRow}>
               <View style={styles.activityDot} />
               <View style={{ flex: 1 }}>
@@ -312,8 +416,8 @@ export function BranchesScreen({
                 </Text>
               </View>
             </View>
-          ))}
-        </>
+          ))
+        )
       ) : null}
     </View>
   );
@@ -368,10 +472,45 @@ const styles = StyleSheet.create({
   loginBody: { color: theme.onSurfaceVariant, fontSize: 12, marginTop: 3, marginBottom: 8 },
   loginCode: { color: theme.onSurface, fontSize: 14, fontWeight: "800", backgroundColor: theme.surfaceContainerLowest, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
   boardRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: theme.surfaceContainerLowest, borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 8 },
-  boardRank: { fontSize: 18, width: 30, textAlign: "center", fontWeight: "900" },
-  boardName: { flex: 1, color: theme.onSurface, fontSize: 14, fontWeight: "800" },
+  boardRank: { fontSize: 18, width: 28, textAlign: "center", fontWeight: "900" },
+  boardNameCol: { flex: 1, gap: 2 },
+  boardName: { color: theme.onSurface, fontSize: 14, fontWeight: "800" },
   boardVolume: { color: theme.onSurface, fontSize: 14, fontWeight: "900" },
   activityRow: { flexDirection: "row", gap: 10, paddingVertical: 8 },
   activityDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: theme.primary, marginTop: 5 },
-  activityLabel: { color: theme.onSurface, fontSize: 14, fontWeight: "800" }
+  activityLabel: { color: theme.onSurface, fontSize: 14, fontWeight: "800" },
+
+  // Tabs
+  tabBar: { backgroundColor: theme.surface, borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 12, padding: 4, marginBottom: 16 },
+  tabBarContent: { flexDirection: "row", gap: 8, paddingHorizontal: 4 },
+  tabButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 9 },
+  tabButtonActive: { backgroundColor: theme.primary },
+  tabButtonText: { color: theme.onSurfaceVariant, fontSize: 13, fontWeight: "800" },
+  tabButtonTextActive: { color: theme.onPrimary },
+  tabBadge: { minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: theme.outlineVariant, alignItems: "center", justifyContent: "center" },
+  tabBadgeActive: { backgroundColor: "rgba(255,255,255,0.28)" },
+  tabBadgeText: { color: theme.onSurfaceVariant, fontSize: 10, fontWeight: "800" },
+  tabBadgeTextActive: { color: theme.onPrimary },
+
+  // Approvals banner (pinned above tabs)
+  approvalBanner: { backgroundColor: theme.warningContainer, borderColor: theme.warning, borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 16, gap: 8 },
+  approvalBannerTitle: { color: theme.onWarningContainer, fontSize: 14, fontWeight: "900" },
+  approvalRow: { backgroundColor: theme.surfaceContainerLowest, borderRadius: 10, padding: 12, gap: 6 },
+
+  // Branch accordion
+  accordionItem: { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.outlineVariant, borderWidth: 1, borderRadius: 14, marginBottom: 10, overflow: "hidden" },
+  accordionItemOpen: { borderColor: theme.primary },
+  accordionHead: { padding: 16, gap: 12 },
+  accordionTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  accordionName: { flexShrink: 1, color: theme.onSurface, fontSize: 16, fontWeight: "900" },
+  accordionChevron: { marginLeft: "auto", color: theme.onSurfaceVariant, fontSize: 14 },
+  accordionStats: { flexDirection: "row" },
+  accordionStat: { flex: 1, gap: 2 },
+  accordionStatLabel: { color: theme.onSurfaceVariant, fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
+  accordionStatValue: { color: theme.onSurface, fontSize: 15, fontWeight: "800" },
+  accordionStatAlert: { color: theme.danger },
+  accordionPanel: { borderTopColor: theme.outlineVariant, borderTopWidth: 1, paddingHorizontal: 16, paddingBottom: 16, paddingTop: 6 },
+
+  boardFlag: { color: theme.danger, fontSize: 11, fontWeight: "800" },
+  formHeading: { color: theme.onSurface, fontSize: 14, fontWeight: "900", marginBottom: 2 }
 });

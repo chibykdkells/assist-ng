@@ -55,4 +55,8 @@ export class CreateTradeCreditAgreementDto {
   @IsBoolean()
   @IsOptional()
   buyerWhatsappOptIn?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  requireDirectDebit?: boolean;
 }

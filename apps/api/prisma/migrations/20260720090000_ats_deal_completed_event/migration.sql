@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "AtsEventType" ADD VALUE 'DEAL_COMPLETED';
+

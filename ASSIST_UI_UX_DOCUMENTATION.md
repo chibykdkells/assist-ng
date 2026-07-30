@@ -5,7 +5,7 @@ Where the interface handles complex financial steps, **Tooltip Triggers** are ex
 ---
 
 ```markdown
-# Assist NG UI/UX Design & Interface Documentation
+# Assist UI/UX Design & Interface Documentation
 
 ## 1. Global System Language & Tone
 * **Simple Words First:** We use clear, everyday English words. We avoid heavy banking jargon. Instead of saying "Execute automated collection mechanism," we say "The system takes the money from your wallet."
@@ -106,7 +106,7 @@ This is the step-by-step wizard when a user clicks to upgrade their verification
 +-------------------------------------------------------------+
 |                                                             |
 |  Connect Financial Profile                                  |
-|  Assist NG uses Mono to safely look at your income profile. |
+|  Assist uses Mono to safely look at your income profile. |
 |  This helps build your Trust Score.                         |
 |                                                             |
 |  +-------------------------------------------------------+  |
@@ -171,7 +171,7 @@ The Web app is optimized for dense data tracking, separating what **Group Admins
 
 ```text
 +-------------------------------------------------------------------------+
-| [Assist NG Logo] Dashboard | Create Group | Audit Logs | Admin Profile |
+| [Assist Logo] Dashboard | Create Group | Audit Logs | Admin Profile |
 +-------------------------------------------------------------------------+
 |  CREATE A NEW CONTRIBUTION GROUP                                        |
 |                                                                         |

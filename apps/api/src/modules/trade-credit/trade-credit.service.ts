@@ -54,11 +54,45 @@ export class TradeCreditService {
 
     const { score } = await this.assistScoreService.getForUser(buyer.id);
 
+    // Calculate payment history for risk indicators
+    const agreements = await this.prisma.tradeCreditAgreement.findMany({
+      where: { buyerId: buyer.id },
+      select: { status: true, completedAt: true, defaultedAt: true, respondedAt: true, dueAt: true }
+    });
+
+    const totalAgreements = agreements.length;
+    const completedAgreements = agreements.filter(a => a.status === "COMPLETED").length;
+    const defaultedAgreements = agreements.filter(a => a.status === "DEFAULTED").length;
+    const activeAgreements = agreements.filter(a => a.status === "ACTIVE" || a.status === "PROPOSED").length;
+
+    // Calculate on-time payment rate: agreements completed on or before due date
+    const completedOnTime = agreements.filter(a =>
+      a.status === "COMPLETED" && a.completedAt && a.dueAt.getTime() >= a.completedAt.getTime()
+    ).length;
+    const onTimePaymentRate = totalAgreements > 0 ? Math.round((completedOnTime / totalAgreements) * 100) : 0;
+
+    // Determine financial trust tier based on score
+    const getTrustTier = (s: number) => {
+      if (s < 350) return "NEW";
+      if (s < 500) return "GROWING";
+      if (s < 700) return "ESTABLISHED";
+      if (s < 900) return "TRUSTED";
+      return "PREMIER";
+    };
+
+    const trustTier = getTrustTier(score.score);
+
     return {
       buyerName: `${buyer.firstName} ${buyer.lastName}`,
       verificationLevel: buyer.verificationLevel,
       assistScore: score.score,
-      confidence: score.confidence
+      confidence: score.confidence,
+      financialTrustTier: trustTier,
+      onTimePaymentRate,
+      totalAgreements,
+      completedAgreements,
+      defaultedAgreements,
+      activeAgreements
     };
   }
 
@@ -177,6 +211,7 @@ export class TradeCreditService {
       }
     }
 
+    const requireDirectDebit = Boolean(dto.requireDirectDebit);
     const agreement = await this.prisma.tradeCreditAgreement.create({
       data: {
         supplierId,
@@ -194,7 +229,8 @@ export class TradeCreditService {
         agreementDocumentHash: documentHash,
         invoiceDocumentId: dto.invoiceDocumentId?.trim() || null,
         buyerPhone: dto.buyerPhone,
-        buyerWhatsappOptIn
+        buyerWhatsappOptIn,
+        requireDirectDebit
       }
     });
 
@@ -256,6 +292,24 @@ export class TradeCreditService {
     }
     if (agreement.pendingApproval) {
       throw new ConflictException("This agreement is still awaiting the business owner's approval.");
+    }
+
+    // Check if supplier requires direct debit (bank link) before accepting
+    if (dto.status === "ACCEPTED" && agreement.requireDirectDebit) {
+      const bankLink = await this.prisma.userBankLink.findUnique({
+        where: { userId: buyerId }
+      });
+      if (!bankLink || bankLink.status !== "VERIFIED") {
+        const updated = await this.prisma.tradeCreditAgreement.update({
+          where: { id: agreementId },
+          data: {
+            acceptedAt: new Date(),
+            acceptedDocumentHash: agreement.agreementDocumentHash,
+            respondedAt: new Date()
+          }
+        });
+        return { agreement: this.toPublicAgreement(updated), nextStep: "BUYER_BANK_LINK_REQUIRED" };
+      }
     }
 
     const nextStatus = dto.status === "ACCEPTED" ? "ACTIVE" : "DECLINED";
@@ -426,6 +480,13 @@ export class TradeCreditService {
         points: repaidOnTime ? 5 : 2,
         metadata: { agreementId, kind: "TRADE_CREDIT_REPAID", repaidOnTime, creditAmount: Number(agreement.creditAmount) }
       });
+      // Provider side: the supplier earns for completing a deal they extended.
+      await this.assistScoreService.recordEvent({
+        userId: agreement.supplierId,
+        eventType: "DEAL_COMPLETED",
+        points: 25,
+        metadata: { agreementId, kind: "TRADE_CREDIT_DEAL_COMPLETED", role: "PROVIDER" }
+      });
     }
 
     await this.notificationsService.create({
@@ -527,6 +588,13 @@ export class TradeCreditService {
         eventType: "ON_TIME_PAYMENT",
         points: repaidOnTime ? 5 : 2,
         metadata: { agreementId, kind: "TRADE_CREDIT_REPAID", repaidOnTime, creditAmount: Number(agreement.creditAmount) }
+      });
+      // Provider side: the supplier earns for completing a deal they extended.
+      await this.assistScoreService.recordEvent({
+        userId: agreement.supplierId,
+        eventType: "DEAL_COMPLETED",
+        points: 25,
+        metadata: { agreementId, kind: "TRADE_CREDIT_DEAL_COMPLETED", role: "PROVIDER" }
       });
     }
 
@@ -1029,6 +1097,7 @@ export class TradeCreditService {
     reminderSentAt: Date | null;
     buyerPhone: string | null;
     buyerWhatsappOptIn: boolean;
+    requireDirectDebit: boolean;
     whatsappInviteSentAt: Date | null;
     createdAt: Date;
   }) {
@@ -1061,6 +1130,7 @@ export class TradeCreditService {
       reminderSentAt: agreement.reminderSentAt?.toISOString() ?? null,
       buyerPhone: agreement.buyerPhone,
       buyerWhatsappOptIn: agreement.buyerWhatsappOptIn,
+      requireDirectDebit: agreement.requireDirectDebit,
       whatsappInviteSentAt: agreement.whatsappInviteSentAt?.toISOString() ?? null,
       createdAt: agreement.createdAt.toISOString()
     };

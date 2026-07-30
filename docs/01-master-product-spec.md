@@ -1,16 +1,16 @@
-# Assist NG Master Product Specification
+# Assist Master Product Specification
 
 ## Product Positioning
 
-Assist NG is a financial trust, contribution, and cooperative infrastructure platform.
+Assist is a financial trust, contribution, and cooperative infrastructure platform.
 
-Assist NG is not:
+Assist is not:
 
 - A bank
 - A lender
 - A savings institution
 
-Assist NG provides:
+Assist provides:
 
 - Rotational contribution group management
 - Cooperative management

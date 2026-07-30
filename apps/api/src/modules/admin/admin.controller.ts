@@ -41,7 +41,7 @@ export class AdminController {
     ]);
 
     return ok({
-      message: "Assist NG admin overview is ready.",
+      message: "Assist admin overview is ready.",
       metrics: {
         registeredUsers,
         pendingVerifications,

@@ -28,7 +28,7 @@ function CreateWalletCard({ onCreated }: { onCreated: (wallet: WalletResponse) =
     setError(null);
     try {
       // BVN/NIN are collected for the upcoming Fintava integration but are not
-      // persisted by ASSIST — they are intentionally NOT sent to the API.
+      // persisted by Assist — they are intentionally NOT sent to the API.
       const wallet = await createWallet(session.tokens.accessToken, {
         firstName,
         lastName,
@@ -52,7 +52,7 @@ function CreateWalletCard({ onCreated }: { onCreated: (wallet: WalletResponse) =
         <p style={{ margin: 0, color: "var(--on-surface-variant)", fontSize: 12, fontWeight: 700, textTransform: "uppercase" }}>
           Wallet
         </p>
-        <h3 style={{ margin: "8px 0 4px" }}>Create your ASSIST wallet</h3>
+        <h3 style={{ margin: "8px 0 4px" }}>Create your Assist wallet</h3>
         <p style={{ margin: "0 0 14px", color: "var(--on-surface-variant)", fontSize: 14, lineHeight: 1.5 }}>
           Your wallet powers contributions, lending repayments, and payouts. Setup takes a minute.
         </p>
@@ -172,7 +172,7 @@ export default function DashboardPage() {
           { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
         ]
       : [
-          { href: "/agreements", icon: "↔", label: "Personal Lending", body: "Lend or borrow between people you trust.", cta: "Open →" },
+          { href: "/agreements", icon: "↔", label: "Agreements", body: "Rent, lending, work — put it on record and build trust.", cta: "Open →" },
           { href: "/groups", icon: "◉", label: "Groups", body: "Save together — esusu, occasions, shared goals.", cta: "Open →" },
           { href: "/reports", icon: "!", label: "My Reports", body: "File or follow up on a complaint.", cta: "Go to reports →" },
         ];
@@ -214,7 +214,7 @@ export default function DashboardPage() {
           <div className="alert-banner-body">
             <strong>You're building strong trust</strong>
             <p>
-              Your Trust Score is {trustScore} points.{" "}
+              Your Financial Trust is {trustScore} points.{" "}
               {accountType === "BUSINESS" ? "Keep completing trade deals to keep climbing." : "Keep paying on time to keep climbing."}
             </p>
           </div>
@@ -248,7 +248,7 @@ export default function DashboardPage() {
         <div className="dashboard-quick-grid">
           <Link className="dashboard-quick-card dashboard-quick-card--score" href="/trust">
             <span className="dashboard-quick-icon">✓</span>
-            <span className="dashboard-quick-eyebrow">Trust Score</span>
+            <span className="dashboard-quick-eyebrow">Trust Profile</span>
             <span className="dashboard-quick-value">
               {score ? score.score.score : "—"}
               <small>points</small>

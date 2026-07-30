@@ -203,6 +203,7 @@ enum AtsEventType {
   RECOVERY
   COMMUNITY_ENDORSEMENT
   COMMUNITY_CONCERN
+  DEAL_COMPLETED
 }
 
 enum CommunitySignalType {
@@ -313,6 +314,8 @@ enum AuditAction {
   P2P_AGREEMENT_DECLINED
   P2P_AGREEMENT_CANCELLED
   P2P_REPAYMENT_MADE
+  P2P_REPAYMENT_CONFIRMED
+  P2P_REPAYMENT_DISPUTED
   P2P_AGREEMENT_COMPLETED
   P2P_AGREEMENT_DEFAULTED
   TRADE_CREDIT_AGREEMENT_PROPOSED
@@ -343,6 +346,54 @@ enum CustomerSource {
   TRADE_CREDIT
 }
 
+// Bank account linked via Mono — enables Financial Capacity signals + Standing Orders.
+// One per user; linking is optional.
+model UserBankLink {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  // Mono account reference (returned by Mono on successful auth)
+  monoAccountId     String
+  accountNumber     String?
+  accountName       String?
+  bankName          String?
+  // Verification status: accounts start as PENDING while Mono validates, then VERIFIED
+  // or FAILED. Only VERIFIED accounts can authorize standing orders.
+  status            String    @default("PENDING") // "PENDING" | "VERIFIED" | "FAILED"
+  // Bank signals for Financial Capacity computation (updated async by webhook)
+  stableIncome      BigInt?
+  incomeConsistency Int?      // 0–100
+  disposableCashFlow BigInt?
+  existingRepayments BigInt?
+  spendingBehavior  String?   // "conservative" | "moderate" | "high"
+  incomeDiversity   Int?      // 1–5 (number of distinct income sources)
+  cashReserve       BigInt?
+  lastUpdatedAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  standingOrders    StandingOrder[] @relation("BankLinkStandingOrders")
+}
+
+// Standing Order (Mono mandate) — auto-repayment authorization for a P2P agreement.
+// One per agreement; optional. Status lifecycle: PENDING (awaiting auth) → ACTIVE (running) → COMPLETED (agreement done).
+model StandingOrder {
+  id                String    @id @default(cuid())
+  bankLinkId        String
+  agreementId       String    @unique // One standing order per agreement
+  // Mono mandate reference (returned on successful authorization)
+  monoMandateId     String?
+  amount            BigInt    // Naira (smallest unit)
+  frequency         String    // "WEEKLY" | "MONTHLY" | "QUARTERLY" | "ANNUAL"
+  status            String    @default("PENDING") // "PENDING" | "ACTIVE" | "COMPLETED" | "FAILED" | "CANCELLED"
+  authorizedAt      DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  bankLink          UserBankLink @relation("BankLinkStandingOrders", fields: [bankLinkId], references: [id], onDelete: Cascade)
+}
+
 model User {
   id                String            @id @default(cuid())
   email             String            @unique
@@ -352,6 +403,9 @@ model User {
   lastName          String
   role              UserRole          @default(INDIVIDUAL_USER)
   verificationLevel VerificationLevel @default(LEVEL_0)
+  // Human-shareable public handle for the Trust Profile ("AST-XXXXXXXX").
+  // Generated lazily the first time a profile is built; unique + searchable.
+  assistId          String?           @unique
   emailVerifiedAt   DateTime?
   phoneVerifiedAt   DateTime?
   lastLoginAt       DateTime?
@@ -389,6 +443,7 @@ model User {
   notifications Notification[]
   notificationPreference NotificationPreference?
   createdNotificationTemplateVersions NotificationTemplateVersion[] @relation("CreatedNotificationTemplateVersions")
+  bankLink          UserBankLink?
   approvedNotificationTemplateVersions NotificationTemplateVersion[] @relation("ApprovedNotificationTemplateVersions")
   proposedGovernanceProposals GovernanceProposal[]
   governanceVotes GovernanceVote[]
@@ -916,6 +971,79 @@ enum P2PAgreementStatus {
   DEFAULTED
 }
 
+// Assist is trust infrastructure, not a lending app: reliability outside
+// borrowing (paying rent, settling installments, delivering contracted work)
+// is just as strong a trust signal, and for most Nigerians a far more common
+// one. P2PAgreement therefore carries a type discriminator rather than being
+// lending-only.
+//
+// Party mapping across every type: `lenderId` is the party OWED
+// (lender/landlord/seller/employer/client) and `borrowerId` is the party who
+// OWES (borrower/tenant/buyer/employee/contractor). Only LENDING disburses on
+// acceptance — every other type is record-only, because a landlord does not
+// pay their tenant on signing.
+enum P2PAgreementType {
+  LENDING
+  RENT
+  SERVICE
+  INSTALLMENT
+  SALARY_ADVANCE
+}
+
+// Cadence of the payment schedule. ANNUAL is the default for RENT and is not
+// an afterthought: Nigerian (and much of West African) rent is paid annually
+// and upfront, so a 2-year tenancy is two obligations — year one at move-in,
+// year two on the anniversary — not 24 monthly rows. Modelling rent monthly
+// would describe a market that doesn't exist here. MONTHLY/QUARTERLY remain
+// available for landlords who do collect that way, and are the norm for
+// INSTALLMENT and SALARY_ADVANCE.
+enum P2PScheduleFrequency {
+  ONE_OFF
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum P2PScheduleStatus {
+  DUE
+  PAID
+  LATE
+  MISSED
+}
+
+// How a payment reached the payee. Most Nigerian rent is paid into the
+// landlord's bank account, not through an app — and a landlord who never opened
+// an Assist wallet (the majority: wallets are opt-in) can only be paid that way.
+// Assist then records the payment and issues the receipt rather than moving the
+// money itself.
+//
+// BANK_TRANSFER here means the payer transferred to the payee's bank OUTSIDE
+// Assist and is reporting it. Paying out to a bank FROM the Assist wallet needs
+// payout rails that don't exist yet (WalletsService#withdraw has no destination
+// account); when Fintapay lands, that becomes its own method.
+enum P2PPaymentMethod {
+  WALLET
+  BANK_TRANSFER
+  CASH
+  OTHER
+}
+
+// Whether Assist actually saw the money.
+//
+// This distinction is load-bearing for a trust platform. A WITNESSED payment
+// moved through Assist's own ledger, so the receipt is real evidence. A
+// self-reported one is the payer's claim: without the payee confirming it,
+// anyone could inflate their own score by asserting payments they never made,
+// and a bank-grade-looking receipt for an imagined payment is worse than no
+// receipt at all. Self-reported payments therefore settle nothing and score
+// nothing until CONFIRMED.
+enum P2PPaymentConfirmation {
+  WITNESSED
+  PENDING
+  CONFIRMED
+  DISPUTED
+}
+
 // First slice of the "Peer-to-Peer Financial Agreements" roadmap use case
 // (docs/21-roadmap-future-use-cases.md): Person A lends Person B money.
 // Assist NG provides the digital agreement, repayment tracking, and the
@@ -926,12 +1054,32 @@ enum P2PAgreementStatus {
 // schedule (that's a natural follow-up, not in this slice).
 model P2PAgreement {
   id                      String             @id @default(cuid())
+  agreementType           P2PAgreementType   @default(LENDING)
   lenderId                String
   borrowerId              String
+  // Per-period amount for scheduled types (one year's rent, one installment,
+  // one salary deduction); the whole sum for one-off LENDING and SERVICE.
   principalAmount         Decimal            @db.Decimal(14, 2)
+  // Interest is opt-in, mirroring a group's admin fee: plenty of lending between
+  // people who trust each other charges nothing, and a zero-filled interest box
+  // invites a number that was never discussed. Persisted (rather than inferred
+  // from interestAmount > 0) so "we agreed no interest" stays distinguishable
+  // from "interest was left blank".
+  interestEnabled         Boolean            @default(false)
   interestAmount          Decimal            @default(0) @db.Decimal(14, 2)
   totalRepayable          Decimal            @db.Decimal(14, 2)
   repaidTotal             Decimal            @default(0) @db.Decimal(14, 2)
+  // Lender requirement: borrower must link a bank account before disbursement (LENDING only).
+  requireDirectDebit      Boolean            @default(false)
+  // What the agreement is actually about: property address (RENT), goods
+  // (INSTALLMENT), scope of work (SERVICE), role (SALARY_ADVANCE).
+  subjectReference        String?
+  // Security deposit / caution fee. Recorded on the document as evidence of
+  // what was agreed; Assist never holds or moves it.
+  depositAmount           Decimal?           @db.Decimal(14, 2)
+  scheduleFrequency       P2PScheduleFrequency @default(ONE_OFF)
+  periodCount             Int                @default(1)
+  startAt                 DateTime?
   purpose                 String?
   governingLawCountry     String             @default("NG")
   agreementDocumentTitle  String?
@@ -963,16 +1111,72 @@ model P2PAgreement {
   lender                  User               @relation("LentP2PAgreements", fields: [lenderId], references: [id])
   borrower                User               @relation("BorrowedP2PAgreements", fields: [borrowerId], references: [id])
   repayments              P2PRepayment[]
+  schedulePeriods         P2PSchedulePeriod[]
 
   @@index([lenderId])
   @@index([borrowerId])
   @@index([status])
+  @@index([agreementType])
+}
+
+// One dated obligation within an agreement. A 2-year annual tenancy has two
+// rows; a 6-month installment plan has six; a one-off loan has one.
+//
+// This table is the reason the trust score can say something useful about a
+// tenant. Without it, a tenant who paid nothing for a year and cleared the
+// balance on the last day is indistinguishable from one who paid every period
+// on the day it fell due. Each period is settled and judged on its own, so
+// "paid 2 of 2 renewals on time" is a claim that can be verified rather than
+// asserted.
+model P2PSchedulePeriod {
+  id            String            @id @default(cuid())
+  agreementId   String
+  // 1-based position in the schedule (year 1, year 2 / month 1, month 2 ...).
+  sequence      Int
+  amountDue     Decimal           @db.Decimal(14, 2)
+  amountPaid    Decimal           @default(0) @db.Decimal(14, 2)
+  dueAt         DateTime
+  // Nigerian rent is paid in advance, so a period's dueAt is the START of the
+  // period it covers, not the end. periodStart/periodEnd record the span the
+  // payment actually buys, which is what a tenancy document must state.
+  periodStart   DateTime
+  periodEnd     DateTime
+  status        P2PScheduleStatus @default(DUE)
+  paidAt        DateTime?
+  // Frozen at settlement: whether this specific period was cleared on or
+  // before dueAt. Recomputing later from paidAt vs dueAt would be fragile once
+  // due dates can be renegotiated.
+  settledOnTime Boolean?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  agreement     P2PAgreement      @relation(fields: [agreementId], references: [id])
+
+  @@unique([agreementId, sequence])
+  @@index([agreementId])
+  @@index([status, dueAt])
 }
 
 model P2PRepayment {
   id                  String       @id @default(cuid())
   agreementId         String
+  // Which scheduled period this payment settles. Null for legacy one-off loan
+  // repayments recorded before schedules existed.
+  periodId            String?
   amount              Decimal      @db.Decimal(14, 2)
+  method              P2PPaymentMethod       @default(WALLET)
+  confirmation        P2PPaymentConfirmation @default(WITNESSED)
+  // Human-quotable receipt id (ASR-000123). Sequential and stable so a payer can
+  // reference it in a dispute the way they would a bank receipt number.
+  receiptNumber       String?      @unique
+  // The payer's own reference for an off-platform payment — bank transfer ref,
+  // teller number. Their evidence, not ours.
+  payerReference      String?
+  // Unguessable token backing the public receipt + confirm link sent over
+  // WhatsApp, so a payee who isn't on Assist can confirm without an account.
+  confirmationToken   String?      @unique
+  confirmedAt         DateTime?
+  disputedAt          DateTime?
   walletTransactionId String?
   idempotencyKey      String       @unique
   paidAt              DateTime     @default(now())
@@ -981,6 +1185,8 @@ model P2PRepayment {
   agreement           P2PAgreement @relation(fields: [agreementId], references: [id])
 
   @@index([agreementId])
+  @@index([periodId])
+  @@index([confirmation])
 }
 
 enum TradeCreditAgreementStatus {
@@ -1018,6 +1224,8 @@ model TradeCreditAgreement {
   // is parked (pendingApproval=true, buyer not notified) until the owner
   // approves it.
   pendingApproval  Boolean                    @default(false)
+  // Supplier requirement: buyer must link a bank account before goods are released.
+  requireDirectDebit Boolean                  @default(false)
   approvedAt       DateTime?
   agreementType    TradeCreditAgreementType   @default(GOODS)
   slaSummary       String?
@@ -1135,6 +1343,11 @@ model BusinessProfile {
   businessName String
   cacNumber    String?
   address      String?
+  // Business logo as a data URL (data:image/...;base64,...), shown on invoices
+  // and receipts. Stored inline like selfieReference rather than in object
+  // storage — there's no file-storage infra yet, and a logo is small. @db.Text
+  // because a base64 image exceeds the default varchar length.
+  logo         String?   @db.Text
   verifiedAt   DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

@@ -41,7 +41,7 @@ function buildReminderMessage(debtor: Debtor, businessName: string, businessVeri
     `Hello ${firstName}, this is a friendly payment reminder from ${businessName}. ` +
     `Your outstanding balance of ${amount} for ${debtor.goodsSummary} ${dueText}. ` +
     `Kindly settle it at your earliest convenience. Thank you.\n\n` +
-    `Sent via Assist${businessVerified ? " · ✓ Verified Business" : ""} — https://assist.ng`
+    `Sent via Assist${businessVerified ? " · ✓ Verified Business" : ""} — https://assist.africa`
   );
 }
 
@@ -221,7 +221,7 @@ export function DebtorsScreen({
           (remaining > 0
             ? ` Remaining balance: NGN ${remaining.toLocaleString()}.`
             : ` This debt is now fully settled. Thank you for paying on record.`) +
-          `\n\nYour payment record is kept safely on Assist${businessVerified ? " · ✓ Verified Business" : ""}. Whenever you like, you can claim it — a good payment history builds a trust score that helps you access credit: https://assist.ng/signup`;
+          `\n\nYour payment record is kept safely on Assist${businessVerified ? " · ✓ Verified Business" : ""}. Whenever you like, you can claim it — a good payment history builds a trust score that helps you access credit: https://assist.africa/signup`;
         const url = `https://wa.me/${toWhatsAppNumber(debtor.phone)}?text=${encodeURIComponent(receipt)}`;
         try {
           await Linking.openURL(url);

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Typecheck & test (api, web, packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspaces
+        run: npm ci
+
+      # Prisma client types must exist before any typecheck touches the API.
+      - name: Generate Prisma client
+        run: npx prisma generate
+        working-directory: apps/api
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: API unit tests
+        run: npm test -w @assist/api
+
+  mobile:
+    name: Typecheck (mobile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      # Mobile is intentionally outside the root workspaces (Expo pins its own
+      # dependency tree), so it installs and typechecks on its own.
+      - name: Install mobile dependencies
+        run: npm ci
+        working-directory: apps/mobile
+
+      - name: Typecheck mobile
+        run: npx tsc --noEmit
+        working-directory: apps/mobile

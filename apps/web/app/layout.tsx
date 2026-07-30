@@ -4,8 +4,8 @@ import { SessionProvider } from "./lib/session";
 import "./styles.css";
 
 export const metadata = {
-  title: "Assist NG",
-  description: "Assist NG — Financial Trust Infrastructure"
+  title: "Assist",
+  description: "Assist — Financial Trust Infrastructure"
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
